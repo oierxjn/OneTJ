@@ -8,20 +8,22 @@ import 'package:onetj/l10n/app_localizations.dart';
 import 'package:onetj/app/constant/route_paths.dart';
 import 'package:onetj/app/presentation/ui_event.dart';
 import 'package:onetj/app/exception/app_exception.dart';
+import 'package:onetj/app/session/session_controller.dart';
 import 'package:onetj/features/settings/application/logout_service.dart';
 import 'package:onetj/features/settings/models/event.dart';
 
-import '../models/event.dart';
 import '../view_models/login_view_model.dart';
 
 class LoginView extends StatefulWidget {
   const LoginView({
     super.key,
     required this.viewModel,
+    required this.sessionController,
     this.webViewEnvironment,
   });
 
   final LoginViewModel viewModel;
+  final SessionController sessionController;
   final WebViewEnvironment? webViewEnvironment;
 
   @override
@@ -37,14 +39,10 @@ class _LoginViewState extends State<LoginView> {
   void initState() {
     super.initState();
     viewModel = widget.viewModel;
+    widget.sessionController.addListener(_onSessionChanged);
 
     // 订阅Stream事件。
     _eventSub = viewModel.events.listen((event) {
-      if (event is LoginSucceededEvent) {
-        if (!mounted) return;
-        context.go(RoutePaths.home);
-        return;
-      }
       if (event is ShowSnackBarEvent) {
         if (!mounted) return;
         if (event.code == AuthStateMismatchException.errorCode) {
@@ -92,9 +90,18 @@ class _LoginViewState extends State<LoginView> {
 
   @override
   void dispose() {
+    widget.sessionController.removeListener(_onSessionChanged);
     _eventSub?.cancel();
     viewModel.dispose();
     super.dispose();
+  }
+
+  /// push 打开的登录页不会被守卫重新求值；会话变为已登录后由本视图离开。
+  void _onSessionChanged() {
+    if (!mounted) return;
+    if (widget.sessionController.status == AuthStatus.authenticated) {
+      context.go(RoutePaths.home);
+    }
   }
 
   Future<void> _continueAsGuest() async {

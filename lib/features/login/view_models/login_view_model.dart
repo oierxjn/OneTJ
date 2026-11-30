@@ -6,7 +6,6 @@ import 'package:onetj/app/logging/logger.dart';
 import 'package:onetj/app/presentation/ui_event.dart';
 import 'package:onetj/app/session/session_controller.dart';
 import 'package:onetj/features/login/application/login_data_service.dart';
-import 'package:onetj/features/login/models/event.dart';
 import 'package:onetj/features/settings/application/logout_service.dart';
 import 'package:onetj/features/settings/models/event.dart';
 import 'package:onetj/features/settings/models/logout_result.dart';
@@ -84,14 +83,13 @@ class LoginViewModel extends BaseViewModel<UiEvent> {
       final bool shouldNavigate =
           await _dataService.exchangeCodeIfRedirect(uri);
       if (shouldNavigate) {
-        // 会话状态只在此处切换。
+        // 会话状态只在此处切换；离开登录页由 LoginView 监听会话完成。
         AppLogger.logNavigation(
           from: RoutePaths.login,
           to: RoutePaths.home,
           context: const <String, Object?>{'source': 'login_success'},
         );
         _sessionController.markAuthenticated();
-        emit(const LoginSucceededEvent());
         return NavigationActionPolicy.CANCEL;
       }
       return NavigationActionPolicy.ALLOW;

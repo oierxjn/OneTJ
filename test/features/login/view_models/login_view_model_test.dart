@@ -10,7 +10,6 @@ import 'package:onetj/app/session/session_controller.dart';
 import 'package:onetj/features/cet_score/application/cet_score_data_service.dart';
 import 'package:onetj/features/grades/application/grades_data_service.dart';
 import 'package:onetj/features/login/application/login_data_service.dart';
-import 'package:onetj/features/login/models/event.dart';
 import 'package:onetj/features/login/models/login_model.dart';
 import 'package:onetj/features/login/view_models/login_view_model.dart';
 import 'package:onetj/features/settings/application/logout_service.dart';
@@ -217,7 +216,7 @@ void main() {
   });
 
   group('LoginViewModel.handleRedirectUri', () {
-    test('成功回调：令牌交换成功、会话切换为已登录并发出成功事件', () async {
+    test('成功回调：令牌交换成功、会话切换为已登录', () async {
       final SessionController session = SessionController()
         ..completeBoot(AuthStatus.guest);
       final LoginViewModel viewModel = _buildViewModel(
@@ -233,7 +232,6 @@ void main() {
         }) async =>
             _tokenResponse(),
       );
-      final Future<UiEvent> event = viewModel.events.first;
 
       final NavigationActionPolicy policy = await viewModel.handleRedirectUri(
         WebUri('$oneTJredirectUri?code=test-code&state=test-state'),
@@ -241,11 +239,10 @@ void main() {
 
       expect(policy, NavigationActionPolicy.CANCEL);
       expect(session.status, AuthStatus.authenticated);
-      expect(await event, isA<LoginSucceededEvent>());
       viewModel.dispose();
     });
 
-    test('state 不匹配：不发成功事件、不切换会话', () async {
+    test('state 不匹配：发出提示、不切换会话', () async {
       final SessionController session = SessionController()
         ..completeBoot(AuthStatus.guest);
       final LoginViewModel viewModel = _buildViewModel(

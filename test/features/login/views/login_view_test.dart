@@ -1,11 +1,7 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:http/http.dart' as http;
-import 'package:onetj/app/constant/site_constant.dart';
 import 'package:onetj/app/session/session_controller.dart';
 import 'package:onetj/features/login/application/login_data_service.dart';
 import 'package:onetj/features/login/models/login_model.dart';
@@ -48,34 +44,16 @@ class _FakePlatformInAppWebViewWidget extends PlatformInAppWebViewWidget {
   void dispose() {}
 }
 
-LoginViewModel _buildViewModel({AuthHttpPost? httpPost}) {
+LoginViewModel _buildViewModel({required SessionController sessionController}) {
   return LoginViewModel(
     dataService: LoginDataService(
       model: LoginModel(state: 'test-state'),
       authTokenProvider: AuthTokenProvider(
         repository: TokenRepository(storage: InMemoryTokenStorage()),
-        httpPost: httpPost,
       ),
     ),
-    sessionController: SessionController()..completeBoot(AuthStatus.expired),
+    sessionController: sessionController,
     logoutService: _FakeLogoutService(),
-  );
-}
-
-/// 令牌端点成功响应；字段与 [Code2TokenData] 的 JSON key 对齐。
-http.Response _tokenResponse() {
-  return http.Response(
-    jsonEncode(<String, Object>{
-      'access_token': 'access-token',
-      'token_type': 'Bearer',
-      'expires_in': 3600,
-      'refresh_token': 'refresh-token',
-      'refresh_expires_in': 7200,
-      'id_token': 'id-token',
-      'scope': 'openid',
-      'session_state': 'session-state',
-    }),
-    200,
   );
 }
 
@@ -86,7 +64,10 @@ void main() {
 
   testWidgets('进入登录页清掉上一页遗留的 SnackBar 队列', (tester) async {
     final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
-    final LoginViewModel loginViewModel = _buildViewModel();
+    final SessionController session = SessionController()
+      ..completeBoot(AuthStatus.expired);
+    final LoginViewModel loginViewModel =
+        _buildViewModel(sessionController: session);
     await tester.pumpWidget(
       MaterialApp(
         navigatorKey: navigatorKey,
@@ -100,7 +81,10 @@ void main() {
                 onPressed: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => LoginView(viewModel: loginViewModel),
+                      builder: (_) => LoginView(
+                        viewModel: loginViewModel,
+                        sessionController: session,
+                      ),
                     ),
                   );
                 },
@@ -129,17 +113,11 @@ void main() {
     expect(find.text('遗留提示二'), findsNothing);
   });
 
-  testWidgets('登录成功后从 push 的登录页回到首页', (tester) async {
-    final LoginViewModel loginViewModel = _buildViewModel(
-      httpPost: (
-        Uri uri, {
-        Map<String, String>? headers,
-        Object? body,
-        Encoding? encoding,
-        String loggerName = 'Http',
-      }) async =>
-          _tokenResponse(),
-    );
+  testWidgets('会话变为已登录后从 push 的登录页回到首页', (tester) async {
+    final SessionController session = SessionController()
+      ..completeBoot(AuthStatus.expired);
+    final LoginViewModel loginViewModel =
+        _buildViewModel(sessionController: session);
 
     final GoRouter router = GoRouter(
       initialLocation: '/home',
@@ -157,7 +135,10 @@ void main() {
         ),
         GoRoute(
           path: '/login',
-          builder: (context, state) => LoginView(viewModel: loginViewModel),
+          builder: (context, state) => LoginView(
+            viewModel: loginViewModel,
+            sessionController: session,
+          ),
         ),
       ],
     );
@@ -176,9 +157,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('以游客身份继续'), findsOneWidget);
 
-    await loginViewModel.handleRedirectUri(
-      WebUri('$oneTJredirectUri?code=test-code&state=test-state'),
-    );
+    session.markAuthenticated();
     await tester.pumpAndSettle();
 
     expect(find.text('首页'), findsOneWidget);
