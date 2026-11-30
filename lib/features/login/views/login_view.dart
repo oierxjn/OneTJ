@@ -11,6 +11,7 @@ import 'package:onetj/app/exception/app_exception.dart';
 import 'package:onetj/features/settings/application/logout_service.dart';
 import 'package:onetj/features/settings/models/event.dart';
 
+import '../models/event.dart';
 import '../view_models/login_view_model.dart';
 
 class LoginView extends StatefulWidget {
@@ -37,9 +38,14 @@ class _LoginViewState extends State<LoginView> {
     super.initState();
     viewModel = widget.viewModel;
 
-    // 订阅Stream事件。登录成功不再经由此处跳转：视图模型更新会话状态后，
-    // 路由守卫会把当前登录页替换为首页。
+    // 订阅Stream事件。登录成功不走守卫的声明式重定向：登录页是 push 出来的
+    // 覆盖层，refreshListenable 不会重算它，退场导航由本视图完成。
     _eventSub = viewModel.events.listen((event) {
+      if (event is LoginSucceededEvent) {
+        if (!mounted) return;
+        context.go(RoutePaths.home);
+        return;
+      }
       if (event is ShowSnackBarEvent) {
         if (!mounted) return;
         if (event.code == AuthStateMismatchException.errorCode) {
@@ -113,12 +119,12 @@ class _LoginViewState extends State<LoginView> {
               initialUrlRequest: URLRequest(
                 url: WebUri(viewModel.authUri.toString()),
               ),
-              shouldOverrideUrlLoading: (controller, navigationAction) async {
+              shouldOverrideUrlLoading: (_, navigationAction) async {
                 if (navigationAction.request.url == null) {
                   return NavigationActionPolicy.ALLOW;
                 }
                 return await viewModel.handleRedirectUri(
-                    controller, navigationAction.request.url!);
+                    navigationAction.request.url!);
               },
             ),
           ),

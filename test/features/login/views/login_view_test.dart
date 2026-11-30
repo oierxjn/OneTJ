@@ -1,6 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
+import 'package:onetj/app/constant/site_constant.dart';
 import 'package:onetj/app/session/session_controller.dart';
 import 'package:onetj/features/login/application/login_data_service.dart';
 import 'package:onetj/features/login/models/login_model.dart';
@@ -43,16 +48,34 @@ class _FakePlatformInAppWebViewWidget extends PlatformInAppWebViewWidget {
   void dispose() {}
 }
 
-LoginViewModel _buildViewModel() {
+LoginViewModel _buildViewModel({AuthHttpPost? httpPost}) {
   return LoginViewModel(
     dataService: LoginDataService(
       model: LoginModel(state: 'test-state'),
       authTokenProvider: AuthTokenProvider(
         repository: TokenRepository(storage: InMemoryTokenStorage()),
+        httpPost: httpPost,
       ),
     ),
     sessionController: SessionController()..completeBoot(AuthStatus.expired),
     logoutService: _FakeLogoutService(),
+  );
+}
+
+/// 令牌端点成功响应；字段与 [Code2TokenData] 的 JSON key 对齐。
+http.Response _tokenResponse() {
+  return http.Response(
+    jsonEncode(<String, Object>{
+      'access_token': 'access-token',
+      'token_type': 'Bearer',
+      'expires_in': 3600,
+      'refresh_token': 'refresh-token',
+      'refresh_expires_in': 7200,
+      'id_token': 'id-token',
+      'scope': 'openid',
+      'session_state': 'session-state',
+    }),
+    200,
   );
 }
 
@@ -104,5 +127,61 @@ void main() {
     expect(find.text('以游客身份继续'), findsOneWidget);
     expect(find.text('遗留提示一'), findsNothing);
     expect(find.text('遗留提示二'), findsNothing);
+  });
+
+  testWidgets('登录成功后从 push 的登录页回到首页', (tester) async {
+    final LoginViewModel loginViewModel = _buildViewModel(
+      httpPost: (
+        Uri uri, {
+        Map<String, String>? headers,
+        Object? body,
+        Encoding? encoding,
+        String loggerName = 'Http',
+      }) async =>
+          _tokenResponse(),
+    );
+
+    final GoRouter router = GoRouter(
+      initialLocation: '/home',
+      routes: <RouteBase>[
+        GoRoute(
+          path: '/home',
+          builder: (context, state) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () => context.push('/login'),
+                child: const Text('首页'),
+              ),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/login',
+          builder: (context, state) => LoginView(viewModel: loginViewModel),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp.router(
+        routerConfig: router,
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('首页'));
+    await tester.pumpAndSettle();
+    expect(find.text('以游客身份继续'), findsOneWidget);
+
+    await loginViewModel.handleRedirectUri(
+      WebUri('$oneTJredirectUri?code=test-code&state=test-state'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('首页'), findsOneWidget);
+    expect(find.text('以游客身份继续'), findsNothing);
   });
 }

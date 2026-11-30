@@ -1,10 +1,16 @@
+import 'dart:convert';
+
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:onetj/app/constant/site_constant.dart';
+import 'package:onetj/app/exception/app_exception.dart';
 import 'package:onetj/app/presentation/ui_event.dart';
 import 'package:onetj/app/session/session_controller.dart';
 import 'package:onetj/features/cet_score/application/cet_score_data_service.dart';
 import 'package:onetj/features/grades/application/grades_data_service.dart';
 import 'package:onetj/features/login/application/login_data_service.dart';
+import 'package:onetj/features/login/models/event.dart';
 import 'package:onetj/features/login/models/login_model.dart';
 import 'package:onetj/features/login/view_models/login_view_model.dart';
 import 'package:onetj/features/settings/application/logout_service.dart';
@@ -83,16 +89,36 @@ class _NoopCookieClearer implements CookieClearer {
 LoginViewModel _buildViewModel({
   required SessionController session,
   required LogoutService logoutService,
+  AuthHttpPost? httpPost,
+  String? state,
 }) {
   return LoginViewModel(
     dataService: LoginDataService(
-      model: LoginModel(),
+      model: LoginModel(state: state),
       authTokenProvider: AuthTokenProvider(
         repository: TokenRepository(storage: InMemoryTokenStorage()),
+        httpPost: httpPost,
       ),
     ),
     sessionController: session,
     logoutService: logoutService,
+  );
+}
+
+/// 令牌端点成功响应；字段与 [Code2TokenData] 的 JSON key 对齐。
+http.Response _tokenResponse() {
+  return http.Response(
+    jsonEncode(<String, Object>{
+      'access_token': 'access-token',
+      'token_type': 'Bearer',
+      'expires_in': 3600,
+      'refresh_token': 'refresh-token',
+      'refresh_expires_in': 7200,
+      'id_token': 'id-token',
+      'scope': 'openid',
+      'session_state': 'session-state',
+    }),
+    200,
   );
 }
 
@@ -185,6 +211,69 @@ void main() {
       expect(
         (emitted as LogoutCompletedWithWarningEvent).failedSteps,
         <String>['cookies'],
+      );
+      viewModel.dispose();
+    });
+  });
+
+  group('LoginViewModel.handleRedirectUri', () {
+    test('成功回调：换到令牌、标记已登录并发出成功事件', () async {
+      final SessionController session = SessionController()
+        ..completeBoot(AuthStatus.guest);
+      final LoginViewModel viewModel = _buildViewModel(
+        session: session,
+        logoutService: _FakeLogoutService(),
+        state: 'test-state',
+        httpPost: (
+          Uri uri, {
+          Map<String, String>? headers,
+          Object? body,
+          Encoding? encoding,
+          String loggerName = 'Http',
+        }) async =>
+            _tokenResponse(),
+      );
+      final Future<UiEvent> event = viewModel.events.first;
+
+      final NavigationActionPolicy policy = await viewModel.handleRedirectUri(
+        WebUri('$oneTJredirectUri?code=test-code&state=test-state'),
+      );
+
+      expect(policy, NavigationActionPolicy.CANCEL);
+      expect(session.status, AuthStatus.authenticated);
+      expect(await event, isA<LoginSucceededEvent>());
+      viewModel.dispose();
+    });
+
+    test('state 不匹配：不发成功事件、不翻转会话', () async {
+      final SessionController session = SessionController()
+        ..completeBoot(AuthStatus.guest);
+      final LoginViewModel viewModel = _buildViewModel(
+        session: session,
+        logoutService: _FakeLogoutService(),
+        state: 'expected-state',
+        httpPost: (
+          Uri uri, {
+          Map<String, String>? headers,
+          Object? body,
+          Encoding? encoding,
+          String loggerName = 'Http',
+        }) async =>
+            _tokenResponse(),
+      );
+      final Future<UiEvent> event = viewModel.events.first;
+
+      final NavigationActionPolicy policy = await viewModel.handleRedirectUri(
+        WebUri('$oneTJredirectUri?code=test-code&state=other-state'),
+      );
+
+      expect(policy, NavigationActionPolicy.CANCEL);
+      expect(session.status, AuthStatus.guest);
+      final UiEvent emitted = await event;
+      expect(emitted, isA<ShowSnackBarEvent>());
+      expect(
+        (emitted as ShowSnackBarEvent).code,
+        AuthStateMismatchException.errorCode,
       );
       viewModel.dispose();
     });

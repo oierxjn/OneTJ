@@ -6,6 +6,7 @@ import 'package:onetj/app/logging/logger.dart';
 import 'package:onetj/app/presentation/ui_event.dart';
 import 'package:onetj/app/session/session_controller.dart';
 import 'package:onetj/features/login/application/login_data_service.dart';
+import 'package:onetj/features/login/models/event.dart';
 import 'package:onetj/features/settings/application/logout_service.dart';
 import 'package:onetj/features/settings/models/event.dart';
 import 'package:onetj/features/settings/models/logout_result.dart';
@@ -73,8 +74,7 @@ class LoginViewModel extends BaseViewModel<UiEvent> {
     };
   }
 
-  Future<NavigationActionPolicy> handleRedirectUri(
-      InAppWebViewController controller, WebUri uri) async {
+  Future<NavigationActionPolicy> handleRedirectUri(WebUri uri) async {
     AppLogger.debug(
       'Handle redirect uri',
       loggerName: 'LoginViewModel',
@@ -83,13 +83,15 @@ class LoginViewModel extends BaseViewModel<UiEvent> {
     try {
       final bool shouldNavigate = await _dataService.exchangeCodeIfRedirect(uri);
       if (shouldNavigate) {
-        // 只更新会话状态：跳转由路由守卫依据新状态完成（回首页）。
+        // 会话状态只在此处翻转；登录页是 push 出来的覆盖层，守卫的 refresh
+        // 不会重算它，因此同时发出成功事件，由视图完成退场导航（回首页）。
         AppLogger.logNavigation(
           from: RoutePaths.login,
           to: RoutePaths.home,
           context: const <String, Object?>{'source': 'login_success'},
         );
         _sessionController.markAuthenticated();
+        emit(const LoginSucceededEvent());
         return NavigationActionPolicy.CANCEL;
       }
       return NavigationActionPolicy.ALLOW;
