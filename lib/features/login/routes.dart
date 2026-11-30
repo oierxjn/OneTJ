@@ -14,12 +14,15 @@ final List<GoRoute> loginRoutes = [
     path: RoutePaths.login,
     name: 'login',
     builder: (context, state) {
+      final SessionController sessionController =
+          appLocator<SessionController>();
       return LoginView(
         viewModel: LoginViewModel(
           dataService: appLocator<LoginDataService>(),
-          sessionController: appLocator<SessionController>(),
+          sessionController: sessionController,
           logoutService: appLocator<LogoutService>(),
         ),
+        sessionController: sessionController,
         webViewEnvironment:
             appLocator<WebViewEnvironmentService>().environment,
       );

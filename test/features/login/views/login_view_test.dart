@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:onetj/app/session/session_controller.dart';
 import 'package:onetj/features/login/application/login_data_service.dart';
 import 'package:onetj/features/login/models/login_model.dart';
@@ -43,7 +44,7 @@ class _FakePlatformInAppWebViewWidget extends PlatformInAppWebViewWidget {
   void dispose() {}
 }
 
-LoginViewModel _buildViewModel() {
+LoginViewModel _buildViewModel({required SessionController sessionController}) {
   return LoginViewModel(
     dataService: LoginDataService(
       model: LoginModel(state: 'test-state'),
@@ -51,7 +52,7 @@ LoginViewModel _buildViewModel() {
         repository: TokenRepository(storage: InMemoryTokenStorage()),
       ),
     ),
-    sessionController: SessionController()..completeBoot(AuthStatus.expired),
+    sessionController: sessionController,
     logoutService: _FakeLogoutService(),
   );
 }
@@ -63,7 +64,10 @@ void main() {
 
   testWidgets('进入登录页清掉上一页遗留的 SnackBar 队列', (tester) async {
     final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
-    final LoginViewModel loginViewModel = _buildViewModel();
+    final SessionController session = SessionController()
+      ..completeBoot(AuthStatus.expired);
+    final LoginViewModel loginViewModel =
+        _buildViewModel(sessionController: session);
     await tester.pumpWidget(
       MaterialApp(
         navigatorKey: navigatorKey,
@@ -77,7 +81,10 @@ void main() {
                 onPressed: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => LoginView(viewModel: loginViewModel),
+                      builder: (_) => LoginView(
+                        viewModel: loginViewModel,
+                        sessionController: session,
+                      ),
                     ),
                   );
                 },
@@ -104,5 +111,56 @@ void main() {
     expect(find.text('以游客身份继续'), findsOneWidget);
     expect(find.text('遗留提示一'), findsNothing);
     expect(find.text('遗留提示二'), findsNothing);
+  });
+
+  testWidgets('会话变为已登录后从 push 的登录页回到首页', (tester) async {
+    final SessionController session = SessionController()
+      ..completeBoot(AuthStatus.expired);
+    final LoginViewModel loginViewModel =
+        _buildViewModel(sessionController: session);
+
+    final GoRouter router = GoRouter(
+      initialLocation: '/home',
+      routes: <RouteBase>[
+        GoRoute(
+          path: '/home',
+          builder: (context, state) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () => context.push('/login'),
+                child: const Text('首页'),
+              ),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/login',
+          builder: (context, state) => LoginView(
+            viewModel: loginViewModel,
+            sessionController: session,
+          ),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp.router(
+        routerConfig: router,
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('首页'));
+    await tester.pumpAndSettle();
+    expect(find.text('以游客身份继续'), findsOneWidget);
+
+    session.markAuthenticated();
+    await tester.pumpAndSettle();
+
+    expect(find.text('首页'), findsOneWidget);
+    expect(find.text('以游客身份继续'), findsNothing);
   });
 }
