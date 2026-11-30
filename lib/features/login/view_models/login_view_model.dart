@@ -83,7 +83,7 @@ class LoginViewModel extends BaseViewModel<UiEvent> {
       final bool shouldNavigate =
           await _dataService.exchangeCodeIfRedirect(uri);
       if (shouldNavigate) {
-        // 会话状态只在此处切换；离开登录页由 LoginView 监听会话完成。
+        // 会话状态只在此处切换。
         AppLogger.logNavigation(
           from: RoutePaths.login,
           to: RoutePaths.home,

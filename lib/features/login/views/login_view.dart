@@ -32,6 +32,7 @@ class LoginView extends StatefulWidget {
 
 class _LoginViewState extends State<LoginView> {
   late final LoginViewModel viewModel;
+  late final SessionController sessionController;
   StreamSubscription<UiEvent>? _eventSub;
   bool _residualSnackBarsCleared = false;
 
@@ -39,7 +40,8 @@ class _LoginViewState extends State<LoginView> {
   void initState() {
     super.initState();
     viewModel = widget.viewModel;
-    widget.sessionController.addListener(_onSessionChanged);
+    sessionController = widget.sessionController;
+    sessionController.addListener(_onSessionChanged);
 
     // 订阅Stream事件。
     _eventSub = viewModel.events.listen((event) {
@@ -90,7 +92,7 @@ class _LoginViewState extends State<LoginView> {
 
   @override
   void dispose() {
-    widget.sessionController.removeListener(_onSessionChanged);
+    sessionController.removeListener(_onSessionChanged);
     _eventSub?.cancel();
     viewModel.dispose();
     super.dispose();
@@ -99,7 +101,7 @@ class _LoginViewState extends State<LoginView> {
   /// push 打开的登录页不会被守卫重新求值；会话变为已登录后由本视图离开。
   void _onSessionChanged() {
     if (!mounted) return;
-    if (widget.sessionController.status == AuthStatus.authenticated) {
+    if (sessionController.isAuthenticated) {
       context.go(RoutePaths.home);
     }
   }
