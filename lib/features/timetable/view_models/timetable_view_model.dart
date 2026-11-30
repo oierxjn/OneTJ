@@ -102,6 +102,8 @@ class TimetableViewModel extends SessionAwareViewModel<UiEvent> {
   /// 绕过缓存 TTL 从服务器拉取最新课表，刷新期间保留旧课表内容展示。
   /// 成功返回 true；刷新中重复调用或初始加载未完成时为 no-op，返回 false。
   /// 失败时旧数据不动，通过 [ShowSnackBarEvent] 提示错误。
+  ///
+  /// 失效态下刷新会被会话边界拒绝，只能浏览缓存。
   Future<bool> refresh() async {
     if (_isRefreshing || _isLoading || isGuest) {
       return false;

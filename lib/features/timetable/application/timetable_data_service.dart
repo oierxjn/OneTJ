@@ -17,10 +17,20 @@ abstract interface class TimetableDataSource {
   /// 课表索引；当前会话下没有可展示的课表时返回 null。
   Future<TimetableIndex?> getTimetableIndex();
 
+  /// 强制联网刷新；失败抛异常，不回退缓存。
   Future<TimetableIndex> refreshTimetableIndex();
+
+  /// 课表缓存的上次更新时间；只读本地，不联网。
   Future<DateTime?> getLastFetchedAt();
 }
 
+/// 课表取数编排。
+///
+/// 按会话选择取数通路：已登录按 TTL 走缓存或联网；失效态只读缓存并忽略
+/// TTL，但仍校验学期一致；游客/unknown 不读缓存，返回 null。
+///
+/// 返回 null 表示「当前会话下没有可展示的数据」，真正的取数失败仍抛异常，
+/// 由调用方分类处理。
 class TimetableDataService implements TimetableDataSource {
   TimetableDataService({
     required TongjiApi api,
@@ -49,7 +59,8 @@ class TimetableDataService implements TimetableDataSource {
 
   /// 获取当前周数。
   ///
-  /// 已登录按 TTL 取数；失效态只读校历缓存，忽略 TTL；游客/unknown 返回 null。
+  /// 已登录按 TTL 取数；失效态只读校历缓存、忽略 TTL；游客/unknown 不读
+  /// 缓存，返回 null。
   @override
   Future<int?> getSchoolCalendarCurrentWeek() async {
     if (!_canGoOnline) {
@@ -68,7 +79,8 @@ class TimetableDataService implements TimetableDataSource {
 
   /// 获取课表索引。
   ///
-  /// 已登录按 TTL 取数；失效态只读缓存，忽略 TTL；游客/unknown 返回 null。
+  /// 已登录按 TTL 取数；失效态只读课表缓存、忽略 TTL；游客/unknown 不读
+  /// 缓存，返回 null。
   @override
   Future<TimetableIndex?> getTimetableIndex() async {
     if (!_canGoOnline) {
@@ -92,8 +104,8 @@ class TimetableDataService implements TimetableDataSource {
 
   /// 失效态只读缓存：忽略 TTL，但仍要求课表缓存学期与校历缓存一致。
   ///
-  /// 学期一致性不是 TTL：跨学期展示会把上一学期的课表当成当前学期，
-  /// 因此学期未知或与缓存校历不符时宁可不展示。
+  /// TTL 放宽的是「多久没更新」，不是「哪个学期」：跨学期展示会把上一学期
+  /// 的课表当成当前学期，因此学期未知或与缓存校历不符时宁可不展示。
   Future<TimetableIndex?> _readCachedTimetableIndex() async {
     await _scheduleRepository.ensureLoaded();
     final CourseScheduleData? data = _scheduleRepository.cachedData;
