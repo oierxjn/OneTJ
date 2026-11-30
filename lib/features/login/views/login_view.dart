@@ -8,6 +8,7 @@ import 'package:onetj/l10n/app_localizations.dart';
 import 'package:onetj/app/constant/route_paths.dart';
 import 'package:onetj/app/presentation/ui_event.dart';
 import 'package:onetj/app/exception/app_exception.dart';
+import 'package:onetj/app/session/session_controller.dart';
 import 'package:onetj/features/settings/application/logout_service.dart';
 import 'package:onetj/features/settings/models/event.dart';
 
@@ -17,10 +18,12 @@ class LoginView extends StatefulWidget {
   const LoginView({
     super.key,
     required this.viewModel,
+    required this.sessionController,
     this.webViewEnvironment,
   });
 
   final LoginViewModel viewModel;
+  final SessionController sessionController;
   final WebViewEnvironment? webViewEnvironment;
 
   @override
@@ -29,6 +32,7 @@ class LoginView extends StatefulWidget {
 
 class _LoginViewState extends State<LoginView> {
   late final LoginViewModel viewModel;
+  late final SessionController sessionController;
   StreamSubscription<UiEvent>? _eventSub;
   bool _residualSnackBarsCleared = false;
 
@@ -36,9 +40,10 @@ class _LoginViewState extends State<LoginView> {
   void initState() {
     super.initState();
     viewModel = widget.viewModel;
+    sessionController = widget.sessionController;
+    sessionController.addListener(_onSessionChanged);
 
-    // 订阅Stream事件。登录成功不再经由此处跳转：视图模型更新会话状态后，
-    // 路由守卫会把当前登录页替换为首页。
+    // 订阅Stream事件。
     _eventSub = viewModel.events.listen((event) {
       if (event is ShowSnackBarEvent) {
         if (!mounted) return;
@@ -87,9 +92,18 @@ class _LoginViewState extends State<LoginView> {
 
   @override
   void dispose() {
+    sessionController.removeListener(_onSessionChanged);
     _eventSub?.cancel();
     viewModel.dispose();
     super.dispose();
+  }
+
+  /// push 打开的登录页不会被守卫重新求值；会话变为已登录后由本视图离开。
+  void _onSessionChanged() {
+    if (!mounted) return;
+    if (sessionController.isAuthenticated) {
+      context.go(RoutePaths.home);
+    }
   }
 
   Future<void> _continueAsGuest() async {
@@ -113,12 +127,12 @@ class _LoginViewState extends State<LoginView> {
               initialUrlRequest: URLRequest(
                 url: WebUri(viewModel.authUri.toString()),
               ),
-              shouldOverrideUrlLoading: (controller, navigationAction) async {
+              shouldOverrideUrlLoading: (_, navigationAction) async {
                 if (navigationAction.request.url == null) {
                   return NavigationActionPolicy.ALLOW;
                 }
-                return await viewModel.handleRedirectUri(
-                    controller, navigationAction.request.url!);
+                return await viewModel
+                    .handleRedirectUri(navigationAction.request.url!);
               },
             ),
           ),

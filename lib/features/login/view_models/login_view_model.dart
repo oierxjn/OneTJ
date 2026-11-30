@@ -73,17 +73,17 @@ class LoginViewModel extends BaseViewModel<UiEvent> {
     };
   }
 
-  Future<NavigationActionPolicy> handleRedirectUri(
-      InAppWebViewController controller, WebUri uri) async {
+  Future<NavigationActionPolicy> handleRedirectUri(WebUri uri) async {
     AppLogger.debug(
       'Handle redirect uri',
       loggerName: 'LoginViewModel',
       context: redirectUriLogContext(uri),
     );
     try {
-      final bool shouldNavigate = await _dataService.exchangeCodeIfRedirect(uri);
+      final bool shouldNavigate =
+          await _dataService.exchangeCodeIfRedirect(uri);
       if (shouldNavigate) {
-        // 只更新会话状态：跳转由路由守卫依据新状态完成（回首页）。
+        // 会话状态只在此处切换。
         AppLogger.logNavigation(
           from: RoutePaths.login,
           to: RoutePaths.home,
