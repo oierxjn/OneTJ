@@ -25,11 +25,10 @@ abstract class CacheStorage<TData extends BaseData, TMeta extends BaseMeta> {
 
 /// 网络缓存仓库基类。
 ///
-/// 缓存按需从存储加载：[ensureLoaded] / [getOrFetch] 首次读一次存储，之后内存
-/// 是权威副本；[refresh] 成功后也视为已加载。[cachedData] / [cachedMeta]
-/// 只读内存快照：不加载、不读盘，未加载时返回 null。
-/// [clearCache] 清空后允许重新加载。[getOrFetch] 自带加载；直接读
-/// [cachedData] / [cachedMeta] 的调用方需先 [ensureLoaded]。
+/// [ensureLoaded] / [getOrFetch] 首次从存储加载，之后内存是权威副本；
+/// [cachedData] / [cachedMeta] 是同步内存快照，不加载、不读盘，
+/// 直接读前需先 [ensureLoaded]。
+/// [refresh] 成功即视为已加载；[clearCache] 清空后允许重新加载。
 abstract class BaseNetCachedRepository<TData extends BaseData,
     TMeta extends BaseMeta, TStorage extends CacheStorage<TData, TMeta>> {
   BaseNetCachedRepository(this._storage);
@@ -42,7 +41,7 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
   /// 是否已从存储加载过。
   bool _loaded = false;
 
-  /// 在飞的加载，供并发调用共享；与 [_inFlightFetch] 同构。
+  /// 在飞的加载，供并发调用共享；与 [_inFlightFetch] 一样单飞去重。
   Future<void>? _inFlightLoad;
 
   /// 持久化写入链，链头保持无错，使后续入队不被上一次失败短路。
@@ -70,8 +69,8 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
 
   /// 确保内存缓存已从存储加载过。
   ///
-  /// 首次调用读一次存储，后续调用直接返回；并发调用
-  /// 共享同一次读盘。加载失败不会置位，下次调用可重试。
+  /// 首次调用读一次存储，后续调用直接返回；并发调用共享同一次读盘。
+  /// 读盘失败不会标记为已加载，下次调用可重试。
   Future<void> ensureLoaded() {
     if (_loaded) {
       return Future<void>.value();
@@ -104,14 +103,10 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
     _loaded = true;
   }
 
-  /// 只读内存快照，不读盘、不触发加载。
-  ///
-  /// 尚未 [ensureLoaded] 或没有缓存时返回 null。
+  /// 只读内存快照，不加载、不读盘；未 [ensureLoaded] 或没有缓存时返回 null。
   TData? get cachedData => _cachedData;
 
-  /// 只读内存元数据快照，不读盘、不触发加载。
-  ///
-  /// 尚未 [ensureLoaded] 或没有缓存时返回 null。
+  /// 只读内存元数据快照，不加载、不读盘；未 [ensureLoaded] 或没有缓存时返回 null。
   TMeta? get cachedMeta => _cachedMeta;
 
   bool shouldFetch({
@@ -207,8 +202,8 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
     try {
       await flushInFlight();
       await flush();
-      // 在飞的加载可能在清理完成后才恢复，把旧盘数据回填进内存。
-      // 先等它结束；它在清理开始时已会因 _throwIfClearing 失败，忽略错误。
+      // 在飞的加载可能在清理完成后恢复并回填旧数据；先等它结束。
+      // 它在清理期间可能以 _throwIfClearing 失败，这里忽略异常。
       final Future<void>? inFlightLoad = _inFlightLoad;
       if (inFlightLoad != null) {
         try {

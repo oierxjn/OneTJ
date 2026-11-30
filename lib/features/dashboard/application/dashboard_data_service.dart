@@ -132,8 +132,8 @@ class DashboardDataService {
   /// 组合学生信息与当前设置；失败由调用方决定如何处理。
   /// 非已登录态直接跳过：埋点依赖鉴权取数，失效态发请求注定失败。
   ///
-  /// 这里刻意不复用 [getStudentInfo]：那条路径带会话分支与 null 语义，
-  /// 而埋点只在已登录时执行，直接取非空结果更直接。
+  /// 这里刻意不复用 [getStudentInfo]：那条路径会按会话状态分支并可能返回 null，
+  /// 而埋点只在已登录时执行，直接取非空结果即可。
   Future<void> uploadUserCollectionForProduction() async {
     if (!_canGoOnline) {
       return;

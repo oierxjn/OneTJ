@@ -321,7 +321,7 @@ void main() {
       expect(storage.metaReadCount, 2);
     });
 
-    test('getOrFetch 不需要手动预热', () async {
+    test('getOrFetch 自动加载', () async {
       final _Storage storage = _Storage()
         ..data = buildStudentInfo(deptName: 'Stored Dept')
         ..meta = StudentInfoCacheMeta(
