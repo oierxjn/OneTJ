@@ -24,13 +24,28 @@ class _Storage implements StudentInfoStorage {
   final List<String> log = <String>[];
   int _sequence = 0;
   Completer<void>? gate;
+  Completer<void>? readGate;
   bool failNext = false;
+  int readCount = 0;
+  int metaReadCount = 0;
 
   @override
-  Future<StudentInfoData?> read() async => data;
+  Future<StudentInfoData?> read() async {
+    readCount += 1;
+    if (readGate != null) {
+      await readGate!.future;
+    }
+    return data;
+  }
 
   @override
-  Future<StudentInfoCacheMeta?> readMeta() async => meta;
+  Future<StudentInfoCacheMeta?> readMeta() async {
+    metaReadCount += 1;
+    if (readGate != null) {
+      await readGate!.future;
+    }
+    return meta;
+  }
 
   @override
   Future<void> save(StudentInfoData value) async {
@@ -215,6 +230,134 @@ void main() {
       storage.gate!.complete();
       await repository.flush().timeout(const Duration(seconds: 1));
       // 走到这里说明在飞的写入已被等到。
+    });
+  });
+
+  group('BaseNetCachedRepository 加载', () {
+    test('ensureLoaded 只读一次存储', () async {
+      final _Storage storage = _Storage()..data = buildStudentInfo();
+      final StudentInfoRepository repository =
+          StudentInfoRepository(storage: storage);
+
+      await repository.ensureLoaded();
+      await repository.ensureLoaded();
+
+      expect(storage.readCount, 1);
+      expect(storage.metaReadCount, 1);
+    });
+
+    test('cachedData 只读内存，不触发加载', () async {
+      final _Storage storage = _Storage()..data = buildStudentInfo();
+      final StudentInfoRepository repository =
+          StudentInfoRepository(storage: storage);
+
+      expect(repository.cachedData, isNull, reason: '未加载时不应读盘');
+      expect(storage.readCount, 0);
+
+      await repository.ensureLoaded();
+      expect(repository.cachedData?.deptName, 'Computer Science');
+      expect(storage.readCount, 1);
+    });
+
+    test('clearCache 等待在飞加载，旧数据不回填', () async {
+      final _Storage storage = _Storage()
+        ..data = buildStudentInfo(deptName: 'Old')
+        ..readGate = Completer<void>();
+      final StudentInfoRepository repository =
+          StudentInfoRepository(storage: storage);
+
+      final Future<void> loading = repository.ensureLoaded();
+      await Future<void>.delayed(Duration.zero);
+      expect(storage.readCount, 1);
+
+      bool cleared = false;
+      final Future<void> clearing = repository.clearCache();
+      unawaited(clearing.whenComplete(() => cleared = true));
+
+      await Future<void>.delayed(Duration.zero);
+      expect(cleared, isFalse, reason: '清理应等待在飞的加载');
+
+      storage.readGate!.complete();
+      await loading.catchError((Object _) {});
+      await clearing;
+
+      expect(repository.cachedData, isNull);
+      expect(storage.data, isNull);
+    });
+
+    test('并发 ensureLoaded 共享同一次读盘', () async {
+      final _Storage storage = _Storage()
+        ..data = buildStudentInfo()
+        ..readGate = Completer<void>();
+      final StudentInfoRepository repository =
+          StudentInfoRepository(storage: storage);
+
+      final Future<void> first = repository.ensureLoaded();
+      final Future<void> second = repository.ensureLoaded();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(storage.readCount, 1, reason: '第二次调用应加入在飞加载');
+      expect(storage.metaReadCount, 0, reason: 'data 读尚未完成，meta 还未开始');
+
+      storage.readGate!.complete();
+      await Future.wait(<Future<void>>[first, second]);
+
+      expect(storage.readCount, 1);
+      expect(storage.metaReadCount, 1);
+    });
+
+    test('clearCache 后 ensureLoaded 重新读盘', () async {
+      final _Storage storage = _Storage()..data = buildStudentInfo();
+      final StudentInfoRepository repository =
+          StudentInfoRepository(storage: storage);
+
+      await repository.ensureLoaded();
+      expect(storage.readCount, 1);
+
+      await repository.clearCache();
+      await repository.ensureLoaded();
+
+      expect(storage.readCount, 2);
+      expect(storage.metaReadCount, 2);
+    });
+
+    test('getOrFetch 自动加载', () async {
+      final _Storage storage = _Storage()
+        ..data = buildStudentInfo(deptName: 'Stored Dept')
+        ..meta = StudentInfoCacheMeta(
+          lastFetchedAtMillis: DateTime(2026, 1, 1).millisecondsSinceEpoch,
+        );
+      final StudentInfoRepository repository =
+          StudentInfoRepository(storage: storage);
+
+      final StudentInfoData data = await repository.getOrFetch(
+        now: DateTime(2026, 1, 1, 12),
+        fetcher: () async => throw StateError('不应联网'),
+      );
+
+      expect(data.deptName, 'Stored Dept');
+      expect(storage.readCount, 1);
+    });
+
+    test('refresh 后 ensureLoaded 不覆盖内存新值', () async {
+      final _Storage storage = _Storage()
+        ..data = buildStudentInfo(deptName: 'Old')
+        ..meta = StudentInfoCacheMeta(
+          lastFetchedAtMillis: DateTime(2026, 1, 1).millisecondsSinceEpoch,
+        );
+      final StudentInfoRepository repository =
+          StudentInfoRepository(storage: storage);
+
+      await repository.refresh(
+        now: DateTime(2026, 1, 2),
+        fetcher: () async => buildStudentInfo(deptName: 'New'),
+      );
+      await repository.flush();
+
+      await repository.ensureLoaded();
+
+      expect(repository.cachedData?.deptName, 'New');
+      expect(storage.readCount, 0, reason: 'refresh 已把内存标记为权威，不应再读盘');
     });
   });
 }

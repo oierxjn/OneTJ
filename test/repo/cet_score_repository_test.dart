@@ -58,7 +58,7 @@ void main() {
 
       await repository.clearCache();
 
-      expect(await repository.getCached(), isNull);
+      expect(repository.cachedData, isNull);
       expect(await storage.read(), isNull);
     });
     test('refreshes data and persists the new value', () async {

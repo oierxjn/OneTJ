@@ -119,20 +119,4 @@ class StudentExamRepository extends BaseNetCachedRepository<StudentExamData,
       lastFetchedAtMillis: now.millisecondsSinceEpoch,
     );
   }
-
-  Future<StudentExamData?> getCached({bool refreshFromStorage = false}) async {
-    if (!refreshFromStorage && cachedData != null) {
-      return cachedData;
-    }
-    return readDataFromStorage();
-  }
-
-  Future<StudentExamCacheMeta?> getCachedMeta({
-    bool refreshFromStorage = false,
-  }) async {
-    if (!refreshFromStorage && cachedMeta != null) {
-      return cachedMeta;
-    }
-    return readMetaFromStorage();
-  }
 }

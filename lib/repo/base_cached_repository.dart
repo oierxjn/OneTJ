@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
-
 import 'package:onetj/app/exception/app_exception.dart';
 import 'package:onetj/app/logging/logger.dart';
 import 'package:onetj/models/base_data.dart';
@@ -25,6 +23,12 @@ abstract class CacheStorage<TData extends BaseData, TMeta extends BaseMeta> {
   Future<void> clear();
 }
 
+/// 网络缓存仓库基类。
+///
+/// [ensureLoaded] / [getOrFetch] 首次从存储加载，之后内存是权威副本；
+/// [cachedData] / [cachedMeta] 是同步内存快照，不加载、不读盘，
+/// 直接读前需先 [ensureLoaded]。
+/// [refresh] 成功即视为已加载；[clearCache] 清空后允许重新加载。
 abstract class BaseNetCachedRepository<TData extends BaseData,
     TMeta extends BaseMeta, TStorage extends CacheStorage<TData, TMeta>> {
   BaseNetCachedRepository(this._storage);
@@ -33,6 +37,12 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
 
   TData? _cachedData;
   TMeta? _cachedMeta;
+
+  /// 是否已从存储加载过。
+  bool _loaded = false;
+
+  /// 在飞的加载，供并发调用共享；与 [_inFlightFetch] 一样单飞去重。
+  Future<void>? _inFlightLoad;
 
   /// 持久化写入链，链头保持无错，使后续入队不被上一次失败短路。
   ///
@@ -45,11 +55,6 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
   Future<TData>? _inFlightFetch;
   Object? _inFlightRequestKey;
   Completer<void>? _clearCompleter;
-  @protected
-  TData? get cachedData => _cachedData;
-  @protected
-  TMeta? get cachedMeta => _cachedMeta;
-
   Future<TData?> readDataFromStorage() async => await _storage.read();
   Future<TMeta?> readMetaFromStorage() async => await _storage.readMeta();
   Future<void> persistData(TData data) async => await _storage.save(data);
@@ -62,16 +67,47 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
     String? requestKey,
   });
 
-  Future<void> warmUp() async {
+  /// 确保内存缓存已从存储加载过。
+  ///
+  /// 首次调用读一次存储，后续调用直接返回；并发调用共享同一次读盘。
+  /// 读盘失败不会标记为已加载，下次调用可重试。
+  Future<void> ensureLoaded() {
+    if (_loaded) {
+      return Future<void>.value();
+    }
+    final Future<void>? inFlight = _inFlightLoad;
+    if (inFlight != null) {
+      return inFlight;
+    }
+    late final Future<void> next;
+    next = _loadFromStorage().whenComplete(() {
+      if (identical(_inFlightLoad, next)) {
+        _inFlightLoad = null;
+      }
+    });
+    _inFlightLoad = next;
+    return next;
+  }
+
+  Future<void> _loadFromStorage() async {
     _throwIfClearing();
     final TData? data = await readDataFromStorage();
     final TMeta? meta = await readMetaFromStorage();
     _throwIfClearing();
-    if (data == null && meta == null) {
-      return;
+    // 读盘期间可能已有 fetch 写入更新的值；内存是权威副本，不能用旧盘覆盖。
+    if (_cachedData == null &&
+        _cachedMeta == null &&
+        (data != null || meta != null)) {
+      _saveCache(data: data, meta: meta, persist: false);
     }
-    _saveCache(data: data, meta: meta, persist: false);
+    _loaded = true;
   }
+
+  /// 只读内存快照，不加载、不读盘；未 [ensureLoaded] 或没有缓存时返回 null。
+  TData? get cachedData => _cachedData;
+
+  /// 只读内存元数据快照，不加载、不读盘；未 [ensureLoaded] 或没有缓存时返回 null。
+  TMeta? get cachedMeta => _cachedMeta;
 
   bool shouldFetch({
     required DateTime now,
@@ -99,6 +135,7 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
     Duration ttl = const Duration(days: 7),
     String? requestKey,
   }) async {
+    await ensureLoaded();
     _throwIfClearing();
     final TData? cached = _cachedData;
     final TMeta? meta = _cachedMeta;
@@ -165,8 +202,18 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
     try {
       await flushInFlight();
       await flush();
+      // 在飞的加载可能在清理完成后恢复并回填旧数据；先等它结束。
+      // 它在清理期间可能以 _throwIfClearing 失败，这里忽略异常。
+      final Future<void>? inFlightLoad = _inFlightLoad;
+      if (inFlightLoad != null) {
+        try {
+          await inFlightLoad;
+        } catch (_) {}
+      }
       _cachedData = null;
       _cachedMeta = null;
+      _loaded = false;
+      _inFlightLoad = null;
       _inFlightFetch = null;
       _inFlightRequestKey = null;
       await clearStorage();
@@ -244,6 +291,7 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
     final TData fetched = await fetcher();
     final TMeta meta = buildMeta(now, fetched, requestKey: requestKey);
     _saveCache(data: fetched, meta: meta, persist: true);
+    _loaded = true;
     return fetched;
   }
 

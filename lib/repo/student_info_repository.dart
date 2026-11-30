@@ -158,24 +158,6 @@ class StudentInfoRepository extends BaseNetCachedRepository<StudentInfoData,
         meta?.versionKey != versionKey;
   }
 
-  Future<StudentInfoData?> getCached({
-    bool refreshFromStorage = false,
-  }) async {
-    if (!refreshFromStorage && cachedData != null) {
-      return cachedData;
-    }
-    return readDataFromStorage();
-  }
-
-  Future<StudentInfoCacheMeta?> getCachedMeta({
-    bool refreshFromStorage = false,
-  }) async {
-    if (!refreshFromStorage && cachedMeta != null) {
-      return cachedMeta;
-    }
-    return readMetaFromStorage();
-  }
-
   @override
   Future<StudentInfoData> getOrFetch({
     required DateTime now,

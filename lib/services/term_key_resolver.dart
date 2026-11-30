@@ -18,16 +18,14 @@ class TermKeyResolver {
     required Future<SchoolCalendarData> Function() fetchSchoolCalendar,
   }) async {
     try {
-      await _calendarRepository.warmUp();
       final SchoolCalendarData calendar = await _calendarRepository.getOrFetch(
         now: now,
         fetcher: fetchSchoolCalendar,
       );
       return formatTermKey(calendar);
     } catch (error, stackTrace) {
-      await _scheduleRepository.warmUp();
-      final CourseScheduleCacheMeta? meta =
-          await _scheduleRepository.getCachedMeta(refreshFromStorage: false);
+      await _scheduleRepository.ensureLoaded();
+      final CourseScheduleCacheMeta? meta = _scheduleRepository.cachedMeta;
       AppLogger.warning(
         'Term key from school calendar failed, fell back to schedule cache meta',
         loggerName: 'TermKeyResolver',
@@ -46,9 +44,8 @@ class TermKeyResolver {
   /// 唯一来源是校历缓存。
   /// 由调用方决定是否展示课表。
   Future<String?> resolveCurrentTermKeyFromCache() async {
-    await _calendarRepository.warmUp();
-    final SchoolCalendarData? calendar =
-        await _calendarRepository.getCached(refreshFromStorage: false);
+    await _calendarRepository.ensureLoaded();
+    final SchoolCalendarData? calendar = _calendarRepository.cachedData;
     if (calendar == null) {
       return null;
     }

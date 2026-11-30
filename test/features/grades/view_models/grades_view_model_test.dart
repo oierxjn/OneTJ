@@ -13,9 +13,6 @@ class _FakeGradesDataService implements GradesDataService {
   int loadCount = 0;
 
   @override
-  Future<void> warmUpCache() async {}
-
-  @override
   Future<UndergraduateScoreData> getUndergraduateScore() async {
     loadCount += 1;
     return result!;

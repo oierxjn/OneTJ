@@ -159,24 +159,6 @@ class UndergraduateScoreRepository extends BaseNetCachedRepository<
         meta?.versionKey != versionKey;
   }
 
-  Future<UndergraduateScoreData?> getCached({
-    bool refreshFromStorage = false,
-  }) async {
-    if (!refreshFromStorage && cachedData != null) {
-      return cachedData;
-    }
-    return readDataFromStorage();
-  }
-
-  Future<UndergraduateScoreCacheMeta?> getCachedMeta({
-    bool refreshFromStorage = false,
-  }) async {
-    if (!refreshFromStorage && cachedMeta != null) {
-      return cachedMeta;
-    }
-    return readMetaFromStorage();
-  }
-
   @override
   Future<UndergraduateScoreData> getOrFetch({
     required DateTime now,

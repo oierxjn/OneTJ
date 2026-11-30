@@ -40,7 +40,6 @@ class TimetableDataService implements TimetableDataSource {
   /// 如果获取失败，抛出错误
   @override
   Future<int> getSchoolCalendarCurrentWeek() async {
-    await _calendarRepository.warmUp();
     final SchoolCalendarData data = await _calendarRepository.getOrFetch(
       now: DateTime.now(),
       fetcher: _api.fetchSchoolCalendarCurrentTerm,
@@ -54,7 +53,6 @@ class TimetableDataService implements TimetableDataSource {
   @override
   Future<TimetableIndex> getTimetableIndex() async {
     final DateTime now = DateTime.now();
-    await _scheduleRepository.warmUp();
     final String? termKey = await _termKeyResolver.resolveCurrentTermKey(
       now: now,
       fetchSchoolCalendar: _api.fetchSchoolCalendarCurrentTerm,
@@ -74,7 +72,6 @@ class TimetableDataService implements TimetableDataSource {
   @override
   Future<TimetableIndex> refreshTimetableIndex() async {
     final DateTime now = DateTime.now();
-    await _scheduleRepository.warmUp();
     final String? termKey = await _termKeyResolver.resolveCurrentTermKey(
       now: now,
       fetchSchoolCalendar: _api.fetchSchoolCalendarCurrentTerm,
@@ -89,8 +86,8 @@ class TimetableDataService implements TimetableDataSource {
 
   @override
   Future<DateTime?> getLastFetchedAt() async {
-    final CourseScheduleCacheMeta? meta =
-        await _scheduleRepository.getCachedMeta(refreshFromStorage: false);
+    await _scheduleRepository.ensureLoaded();
+    final CourseScheduleCacheMeta? meta = _scheduleRepository.cachedMeta;
     if (meta == null || meta.lastFetchedAtMillis <= 0) {
       return null;
     }
