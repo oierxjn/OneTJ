@@ -26,10 +26,10 @@ abstract class CacheStorage<TData extends BaseData, TMeta extends BaseMeta> {
 /// 网络缓存仓库基类。
 ///
 /// 缓存按需从存储加载：[ensureLoaded] / [getOrFetch] 首次读一次存储，之后内存
-/// 是权威副本；[refresh] 成功后也视为已加载。[getCached] / [getCachedMeta]
+/// 是权威副本；[refresh] 成功后也视为已加载。[cachedData] / [cachedMeta]
 /// 只读内存快照：不加载、不读盘，未加载时返回 null。
 /// [clearCache] 清空后允许重新加载。[getOrFetch] 自带加载；直接读
-/// [getCached] / [getCachedMeta] 的调用方需先 [ensureLoaded]。
+/// [cachedData] / [cachedMeta] 的调用方需先 [ensureLoaded]。
 abstract class BaseNetCachedRepository<TData extends BaseData,
     TMeta extends BaseMeta, TStorage extends CacheStorage<TData, TMeta>> {
   BaseNetCachedRepository(this._storage);
@@ -104,15 +104,15 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
     _loaded = true;
   }
 
-  /// 只读内存。
+  /// 只读内存快照，不读盘、不触发加载。
   ///
-  /// 没有内存缓存时返回 null。
-  Future<TData?> getCached() async => _cachedData;
+  /// 尚未 [ensureLoaded] 或没有缓存时返回 null。
+  TData? get cachedData => _cachedData;
 
-  /// 只读内存。
+  /// 只读内存元数据快照，不读盘、不触发加载。
   ///
-  /// 没有内存缓存时返回 null。
-  Future<TMeta?> getCachedMeta() async => _cachedMeta;
+  /// 尚未 [ensureLoaded] 或没有缓存时返回 null。
+  TMeta? get cachedMeta => _cachedMeta;
 
   bool shouldFetch({
     required DateTime now,

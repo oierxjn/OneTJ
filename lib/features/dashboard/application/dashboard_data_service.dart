@@ -106,12 +106,12 @@ class DashboardDataService {
 
   Future<StudentInfoData?> _readCachedStudentInfo() async {
     await _studentInfoRepository.ensureLoaded();
-    return _studentInfoRepository.getCached();
+    return _studentInfoRepository.cachedData;
   }
 
   Future<SchoolCalendarData?> _readCachedSchoolCalendar() async {
     await _schoolCalendarRepository.ensureLoaded();
-    return _schoolCalendarRepository.getCached();
+    return _schoolCalendarRepository.cachedData;
   }
 
   /// 缓存课表须与缓存解析出的当前学期一致才展示，避免跨学期串数据。
@@ -120,12 +120,11 @@ class DashboardDataService {
     await _courseScheduleRepository.ensureLoaded();
     final String? termKey =
         await _termKeyResolver.resolveCurrentTermKeyFromCache();
-    final CourseScheduleCacheMeta? meta =
-        await _courseScheduleRepository.getCachedMeta();
+    final CourseScheduleCacheMeta? meta = _courseScheduleRepository.cachedMeta;
     if (termKey == null || meta?.termKey != termKey) {
       return null;
     }
-    return _courseScheduleRepository.getCached();
+    return _courseScheduleRepository.cachedData;
   }
 
   /// 学生信息加载后按用户采集策略上报一次埋点。

@@ -66,11 +66,11 @@ void main() {
     await restoredRepository.ensureLoaded();
 
     expect(
-      (await restoredRepository.getCached())?.records.single.courseName,
+      restoredRepository.cachedData?.records.single.courseName,
       '高等数学',
     );
     expect(
-      (await restoredRepository.getCachedMeta())?.lastFetchedAtMillis,
+      restoredRepository.cachedMeta?.lastFetchedAtMillis,
       DateTime(2026, 8, 15, 10).millisecondsSinceEpoch,
     );
   });

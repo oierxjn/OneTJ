@@ -221,8 +221,8 @@ void main() {
 
       await repo.ensureLoaded();
 
-      final UndergraduateScoreData? data = await repo.getCached();
-      final UndergraduateScoreCacheMeta? meta = await repo.getCachedMeta();
+      final UndergraduateScoreData? data = repo.cachedData;
+      final UndergraduateScoreCacheMeta? meta = repo.cachedMeta;
       expect(data?.totalGradePoint, '3.90');
       expect(meta?.versionKey, 'v1');
     });

@@ -35,7 +35,7 @@ class StudentExamDataService implements StudentExamDataSource {
   @override
   Future<StudentExamLoadResult> load() async {
     await _repository.ensureLoaded();
-    final StudentExamData? cached = await _repository.getCached();
+    final StudentExamData? cached = _repository.cachedData;
     try {
       return StudentExamLoadResult(
         data: await _repository.getOrFetch(

@@ -269,8 +269,8 @@ void main() {
 
       await repo.ensureLoaded();
 
-      final CourseScheduleData? data = await repo.getCached();
-      final CourseScheduleCacheMeta? meta = await repo.getCachedMeta();
+      final CourseScheduleData? data = repo.cachedData;
+      final CourseScheduleCacheMeta? meta = repo.cachedMeta;
       expect(data, isNotNull);
       expect(meta?.termKey, '2025-1');
     });

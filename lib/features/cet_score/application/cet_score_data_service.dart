@@ -25,7 +25,7 @@ class CetScoreDataService implements CetScoreDataSource {
   @override
   Future<CetScoreData> load() async {
     await _repository.ensureLoaded();
-    final CetScoreData? cached = await _repository.getCached();
+    final CetScoreData? cached = _repository.cachedData;
     try {
       return await _repository.getOrFetch(
         now: _clock(),

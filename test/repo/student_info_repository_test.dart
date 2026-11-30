@@ -162,8 +162,8 @@ void main() {
 
       await repo.ensureLoaded();
 
-      final StudentInfoData? data = await repo.getCached();
-      final StudentInfoCacheMeta? meta = await repo.getCachedMeta();
+      final StudentInfoData? data = repo.cachedData;
+      final StudentInfoCacheMeta? meta = repo.cachedMeta;
       expect(data?.deptName, 'Stored Dept');
       expect(meta?.versionKey, 'v1');
     });

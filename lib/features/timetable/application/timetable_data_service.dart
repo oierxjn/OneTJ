@@ -87,8 +87,7 @@ class TimetableDataService implements TimetableDataSource {
   @override
   Future<DateTime?> getLastFetchedAt() async {
     await _scheduleRepository.ensureLoaded();
-    final CourseScheduleCacheMeta? meta =
-        await _scheduleRepository.getCachedMeta();
+    final CourseScheduleCacheMeta? meta = _scheduleRepository.cachedMeta;
     if (meta == null || meta.lastFetchedAtMillis <= 0) {
       return null;
     }

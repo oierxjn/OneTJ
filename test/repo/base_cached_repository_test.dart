@@ -246,16 +246,16 @@ void main() {
       expect(storage.metaReadCount, 1);
     });
 
-    test('getCached 只读内存，不触发加载', () async {
+    test('cachedData 只读内存，不触发加载', () async {
       final _Storage storage = _Storage()..data = buildStudentInfo();
       final StudentInfoRepository repository =
           StudentInfoRepository(storage: storage);
 
-      expect(await repository.getCached(), isNull, reason: '未加载时不应读盘');
+      expect(repository.cachedData, isNull, reason: '未加载时不应读盘');
       expect(storage.readCount, 0);
 
       await repository.ensureLoaded();
-      expect((await repository.getCached())?.deptName, 'Computer Science');
+      expect(repository.cachedData?.deptName, 'Computer Science');
       expect(storage.readCount, 1);
     });
 
@@ -281,7 +281,7 @@ void main() {
       await loading.catchError((Object _) {});
       await clearing;
 
-      expect(await repository.getCached(), isNull);
+      expect(repository.cachedData, isNull);
       expect(storage.data, isNull);
     });
 
@@ -356,7 +356,7 @@ void main() {
 
       await repository.ensureLoaded();
 
-      expect((await repository.getCached())?.deptName, 'New');
+      expect(repository.cachedData?.deptName, 'New');
       expect(storage.readCount, 0, reason: 'refresh 已把内存标记为权威，不应再读盘');
     });
   });
