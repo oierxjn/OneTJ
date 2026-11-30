@@ -180,6 +180,7 @@ void configureDependencies() {
       scheduleRepository: appLocator<CourseScheduleRepository>(),
       calendarRepository: appLocator<SchoolCalendarRepository>(),
       termKeyResolver: appLocator<TermKeyResolver>(),
+      sessionController: appLocator<SessionController>(),
     ),
   );
   appLocator.registerLazySingleton<CetScoreDataService>(
