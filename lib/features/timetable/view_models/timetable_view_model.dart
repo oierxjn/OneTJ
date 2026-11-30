@@ -276,7 +276,7 @@ class TimetableViewModel extends SessionAwareViewModel<UiEvent> {
 
   /// 加载课表索引
   ///
-  /// 加载完成后同步选中的周数。返回 null 表示当前会话下没有可展示的课表。
+  /// 加载完成后同步选中的周数。
   Future<void> _loadTimetable() async {
     try {
       final TimetableIndex? index = await _dataService.getTimetableIndex();
