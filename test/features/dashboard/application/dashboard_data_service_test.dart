@@ -297,6 +297,7 @@ void main() {
         scheduleRepository: harness.scheduleRepository,
         calendarRepository: harness.calendarRepository,
         termKeyResolver: harness.termKeyResolver,
+        sessionController: harness.session,
       );
 
       expect(await timetableService.getSchoolCalendarCurrentWeek(), 2);

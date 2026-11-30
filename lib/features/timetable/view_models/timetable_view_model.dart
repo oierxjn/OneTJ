@@ -258,10 +258,10 @@ class TimetableViewModel extends SessionAwareViewModel<UiEvent> {
 
   /// 加载当前周数
   ///
-  /// 如果加载失败，将当前周数设置为 null 并显示错误消息。
+  /// 意外失败会提示。
   Future<void> _loadCurrentWeek() async {
     try {
-      final int week = await _dataService.getSchoolCalendarCurrentWeek();
+      final int? week = await _dataService.getSchoolCalendarCurrentWeek();
       if (isGuest) {
         return;
       }
@@ -276,11 +276,10 @@ class TimetableViewModel extends SessionAwareViewModel<UiEvent> {
 
   /// 加载课表索引
   ///
-  /// 加载完成后同步选中的周数
-  /// 如果加载失败，将错误存储到 [_error] 中
+  /// 加载完成后同步选中的周数。
   Future<void> _loadTimetable() async {
     try {
-      final TimetableIndex index = await _dataService.getTimetableIndex();
+      final TimetableIndex? index = await _dataService.getTimetableIndex();
       if (isGuest) {
         return;
       }

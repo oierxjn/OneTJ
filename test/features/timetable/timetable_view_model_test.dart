@@ -16,12 +16,12 @@ void main() {
 
   TimetableViewModel buildViewModel({
     required TimetableDataSource dataService,
+    AuthStatus status = AuthStatus.authenticated,
   }) {
     return TimetableViewModel(
       dataService: dataService,
       settingsRepository: settingsRepository,
-      sessionController: SessionController()
-        ..completeBoot(AuthStatus.authenticated),
+      sessionController: SessionController()..completeBoot(status),
     );
   }
 
@@ -191,6 +191,27 @@ void main() {
       viewModel.dispose();
     });
   });
+
+  group('TimetableViewModel 失效态空态', () {
+    test('数据服务返回 null 时静默展示空态，不弹错误', () async {
+      final TimetableViewModel viewModel = buildViewModel(
+        dataService: _FakeTimetableDataService(),
+        status: AuthStatus.expired,
+      );
+
+      final List<UiEvent> events = <UiEvent>[];
+      viewModel.events.listen(events.add);
+
+      await viewModel.load();
+      await pumpEventQueue();
+
+      expect(viewModel.isLoading, isFalse);
+      expect(viewModel.index, isNull);
+      expect(events.whereType<ShowSnackBarEvent>(), isEmpty);
+
+      viewModel.dispose();
+    });
+  });
 }
 
 TimetableIndex _buildIndex({required int entryCount}) {
@@ -248,15 +269,15 @@ class _FakeTimetableDataService implements TimetableDataSource {
   int refreshCallCount = 0;
 
   @override
-  Future<int> getSchoolCalendarCurrentWeek() async => 5;
+  Future<int?> getSchoolCalendarCurrentWeek() async => 5;
 
   @override
-  Future<TimetableIndex> getTimetableIndex() async {
+  Future<TimetableIndex?> getTimetableIndex() async {
     final Object? thrownError = error;
     if (thrownError != null) {
       throw thrownError;
     }
-    return index!;
+    return index;
   }
 
   @override
