@@ -17,7 +17,8 @@ enum AuthStatus { unknown, authenticated, expired, guest }
 /// 路由守卫必须在 `redirect` 中同步拿到「当前是否已登录」，而
 /// [TokenRepository] 与 [AuthTokenProvider] 的判定都是异步的，因此这里把
 /// 登录态收敛为一个可同步读取、且能被 `GoRouter` 作为 `refreshListenable`
-/// 监听的状态：状态变化会触发守卫重新求值（启动页出口与声明式登录页出口）。
+/// 监听的状态：状态变化会触发守卫重新求值（启动页出口，以及由 `go` 或重定向
+/// 进入的登录页出口）。
 ///
 /// 本类只负责保存状态，不含路由知识。登录是可选的：守卫不再拦截数据页，
 /// 需登录的页面由各视图按 [status] 自行展示登录引导。

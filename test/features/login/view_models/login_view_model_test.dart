@@ -217,7 +217,7 @@ void main() {
   });
 
   group('LoginViewModel.handleRedirectUri', () {
-    test('成功回调：换到令牌、标记已登录并发出成功事件', () async {
+    test('成功回调：令牌交换成功、会话切换为已登录并发出成功事件', () async {
       final SessionController session = SessionController()
         ..completeBoot(AuthStatus.guest);
       final LoginViewModel viewModel = _buildViewModel(
@@ -245,7 +245,7 @@ void main() {
       viewModel.dispose();
     });
 
-    test('state 不匹配：不发成功事件、不翻转会话', () async {
+    test('state 不匹配：不发成功事件、不切换会话', () async {
       final SessionController session = SessionController()
         ..completeBoot(AuthStatus.guest);
       final LoginViewModel viewModel = _buildViewModel(

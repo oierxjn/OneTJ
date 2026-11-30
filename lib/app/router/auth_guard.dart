@@ -21,15 +21,16 @@ class AuthRedirectDecision {
 ///
 /// 纯函数：不读环境、不写状态、不做网络请求，可穷举测试全部状态组合。
 ///
-/// 登录是可选的：守卫只负责启动页出口与声明式登录页的出口，**不再拦截数据页**。
+/// 登录是可选的：守卫只负责启动页出口与由 `go` 或重定向进入的 `/login` 的出口，
+/// **不再拦截数据页**。
 /// 需登录的数据页（课表/成绩/四六级/考试）由页面自身按会话状态展示登录引导。
 ///
-/// 注意：通过 `context.push` 打开的登录页是覆盖层，`refreshListenable`
-/// 只重新求值底层位置，不会重算它；该场景的退场由 `LoginView` 监听
-/// `LoginSucceededEvent` 完成，不要依赖本函数的 `/login` 分支。
+/// 注意：通过 `context.push` 打开的登录页位于路由栈顶，`refreshListenable`
+/// 只按基础 location 重新求值，不会重新求值它；它离开时由 `LoginView`
+/// 监听 `LoginSucceededEvent` 完成跳转，不要依赖本函数的 `/login` 分支。
 ///
 /// * [AuthStatus.unknown]：引导未结束，一律放行，停留在启动页。
-/// * 已登录：停在启动页或声明式 `/login` 时回首页；其余放行。
+/// * 已登录：停在启动页或由 `go` 或重定向进入的 `/login` 时回首页；其余放行。
 /// * 失效态/游客态：仅启动页跳向首页，其余（含登录页与数据页）一律放行。
 AuthRedirectDecision resolveAuthDecision({
   required AuthStatus status,

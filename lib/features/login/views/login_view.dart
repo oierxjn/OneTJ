@@ -38,8 +38,9 @@ class _LoginViewState extends State<LoginView> {
     super.initState();
     viewModel = widget.viewModel;
 
-    // 订阅Stream事件。登录成功不走守卫的声明式重定向：登录页是 push 出来的
-    // 覆盖层，refreshListenable 不会重算它，退场导航由本视图完成。
+    // 订阅Stream事件。登录成功不经过路由守卫：登录页是通过 context.push 打开的
+    // 页面，位于路由栈顶，refreshListenable 不会重新求值它，离开登录页的跳转
+    // 由本视图完成。
     _eventSub = viewModel.events.listen((event) {
       if (event is LoginSucceededEvent) {
         if (!mounted) return;
