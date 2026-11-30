@@ -81,11 +81,10 @@ class LoginViewModel extends BaseViewModel<UiEvent> {
       context: redirectUriLogContext(uri),
     );
     try {
-      final bool shouldNavigate = await _dataService.exchangeCodeIfRedirect(uri);
+      final bool shouldNavigate =
+          await _dataService.exchangeCodeIfRedirect(uri);
       if (shouldNavigate) {
-        // 会话状态只在此处切换；登录页是通过 context.push 打开的页面，位于
-        // 路由栈顶，守卫的 refreshListenable 不会重新求值它，因此同时发出
-        // 成功事件，由视图完成回到首页的跳转。
+        // 会话状态只在此处切换。
         AppLogger.logNavigation(
           from: RoutePaths.login,
           to: RoutePaths.home,
