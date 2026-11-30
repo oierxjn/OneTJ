@@ -58,10 +58,12 @@ void main() {
       now: DateTime(2026, 8, 15, 10),
       fetcher: () async => expected,
     );
+    // 持久化是 fire-and-forget，模拟冷启动前须等队列排空。
+    await firstRepository.flush();
 
     final StudentExamRepository restoredRepository =
         StudentExamRepository(storage: storage);
-    await restoredRepository.warmUp();
+    await restoredRepository.ensureLoaded();
 
     expect(
       (await restoredRepository.getCached())?.records.single.courseName,

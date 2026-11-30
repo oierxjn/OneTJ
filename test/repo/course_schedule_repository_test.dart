@@ -29,8 +29,7 @@ void main() {
       // 持久化是 fire-and-forget，断言落盘结果前须显式等队列排空。
       await repo.flush();
 
-      final CourseScheduleCacheMeta? meta =
-          await repo.getCachedMeta(refreshFromStorage: true);
+      final CourseScheduleCacheMeta? meta = await repo.readMetaFromStorage();
 
       expect(fetchCount, 1);
       expect(data.items, isEmpty);
@@ -81,8 +80,7 @@ void main() {
       expect(fetchCount, 2);
       // 持久化是 fire-and-forget，断言落盘结果前须显式等队列排空。
       await repo.flush();
-      final CourseScheduleCacheMeta? meta =
-          await repo.getCachedMeta(refreshFromStorage: true);
+      final CourseScheduleCacheMeta? meta = await repo.readMetaFromStorage();
       expect(meta?.termKey, '2025-2');
     });
 
@@ -130,8 +128,7 @@ void main() {
       // 持久化是 fire-and-forget，断言落盘结果前须显式等队列排空。
       await repo.flush();
 
-      final CourseScheduleCacheMeta? meta =
-          await repo.getCachedMeta(refreshFromStorage: true);
+      final CourseScheduleCacheMeta? meta = await repo.readMetaFromStorage();
       expect(fetchCount, 2);
       expect(meta?.termKey, '2025-2');
     });
@@ -198,8 +195,7 @@ void main() {
       // 持久化是 fire-and-forget，断言落盘结果前须显式等队列排空。
       await repo.flush();
 
-      final CourseScheduleCacheMeta? meta =
-          await repo.getCachedMeta(refreshFromStorage: true);
+      final CourseScheduleCacheMeta? meta = await repo.readMetaFromStorage();
       expect(firstFetchCount, 1);
       expect(secondFetchCount, 1);
       expect(meta?.termKey, '2025-2');
@@ -241,8 +237,7 @@ void main() {
       // 持久化是 fire-and-forget，断言落盘结果前须显式等队列排空。
       await repo.flush();
 
-      final CourseScheduleCacheMeta? meta =
-          await repo.getCachedMeta(refreshFromStorage: true);
+      final CourseScheduleCacheMeta? meta = await repo.readMetaFromStorage();
       expect(firstFetchCount, 1);
       expect(secondFetchCount, 1);
       expect(meta?.termKey, '2025-1');
@@ -258,11 +253,11 @@ void main() {
 
       await repo.clearCache();
 
-      expect(await repo.getCached(refreshFromStorage: true), isNull);
-      expect(await repo.getCachedMeta(refreshFromStorage: true), isNull);
+      expect(await repo.readDataFromStorage(), isNull);
+      expect(await repo.readMetaFromStorage(), isNull);
     });
 
-    test('warmUp loads data and meta from storage', () async {
+    test('ensureLoaded loads data and meta from storage', () async {
       await storage
           .save(const CourseScheduleData(items: <CourseScheduleItemData>[]));
       await storage.saveMeta(
@@ -272,7 +267,7 @@ void main() {
         ),
       );
 
-      await repo.warmUp();
+      await repo.ensureLoaded();
 
       final CourseScheduleData? data = await repo.getCached();
       final CourseScheduleCacheMeta? meta = await repo.getCachedMeta();

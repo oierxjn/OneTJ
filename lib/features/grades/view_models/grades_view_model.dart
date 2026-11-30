@@ -39,13 +39,6 @@ class GradesViewModel extends SessionAwareViewModel<UiEvent> {
     loading = true;
     notifyListeners();
     try {
-      await _dataService.warmUpCache();
-    } catch (error) {
-      emit(
-        ShowSnackBarEvent(message: 'Failed to warm cache: $error'),
-      );
-    }
-    try {
       final data = await _dataService.getUndergraduateScore();
       if (isGuest) {
         return;

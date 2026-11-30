@@ -47,9 +47,6 @@ class _FakeGradesDataService implements GradesDataService {
       throw UnimplementedError();
 
   @override
-  Future<void> warmUpCache() async {}
-
-  @override
   Future<void> clearCachedData() async {}
 
   @override

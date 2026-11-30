@@ -61,7 +61,7 @@ void main() {
       await repo.flush();
 
       final UndergraduateScoreCacheMeta? meta =
-          await repo.getCachedMeta(refreshFromStorage: true);
+          await repo.readMetaFromStorage();
 
       expect(fetchCount, 1);
       expect(data.totalGradePoint, '3.80');
@@ -115,7 +115,7 @@ void main() {
       await repo.flush();
 
       final UndergraduateScoreCacheMeta? meta =
-          await repo.getCachedMeta(refreshFromStorage: true);
+          await repo.readMetaFromStorage();
       expect(fetchCount, 2);
       expect(second.totalGradePoint, '3.82');
       expect(meta?.versionKey, 'v2');
@@ -166,7 +166,7 @@ void main() {
       await repo.flush();
 
       final UndergraduateScoreCacheMeta? meta =
-          await repo.getCachedMeta(refreshFromStorage: true);
+          await repo.readMetaFromStorage();
       expect(fetchCount, 2);
       expect(refreshed.totalGradePoint, '3.82');
       expect(meta?.versionKey, 'v2');
@@ -206,11 +206,11 @@ void main() {
 
       await repo.clearCache();
 
-      expect(await repo.getCached(refreshFromStorage: true), isNull);
-      expect(await repo.getCachedMeta(refreshFromStorage: true), isNull);
+      expect(await repo.readDataFromStorage(), isNull);
+      expect(await repo.readMetaFromStorage(), isNull);
     });
 
-    test('warmUp loads data and meta from storage', () async {
+    test('ensureLoaded loads data and meta from storage', () async {
       await storage.save(buildUndergraduateScore(totalGradePoint: '3.90'));
       await storage.saveMeta(
         const UndergraduateScoreCacheMeta(
@@ -219,7 +219,7 @@ void main() {
         ),
       );
 
-      await repo.warmUp();
+      await repo.ensureLoaded();
 
       final UndergraduateScoreData? data = await repo.getCached();
       final UndergraduateScoreCacheMeta? meta = await repo.getCachedMeta();

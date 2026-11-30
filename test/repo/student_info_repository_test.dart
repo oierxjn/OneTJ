@@ -29,8 +29,7 @@ void main() {
       // 持久化是 fire-and-forget，断言落盘结果前须显式等队列排空。
       await repo.flush();
 
-      final StudentInfoCacheMeta? meta =
-          await repo.getCachedMeta(refreshFromStorage: true);
+      final StudentInfoCacheMeta? meta = await repo.readMetaFromStorage();
 
       expect(fetchCount, 1);
       expect(data.deptName, 'Computer Science');
@@ -83,8 +82,7 @@ void main() {
       // 持久化是 fire-and-forget，断言落盘结果前须显式等队列排空。
       await repo.flush();
 
-      final StudentInfoCacheMeta? meta =
-          await repo.getCachedMeta(refreshFromStorage: true);
+      final StudentInfoCacheMeta? meta = await repo.readMetaFromStorage();
       expect(fetchCount, 2);
       expect(second.deptName, 'Dept 2');
       expect(meta?.versionKey, 'v2');
@@ -134,8 +132,7 @@ void main() {
       // 持久化是 fire-and-forget，断言落盘结果前须显式等队列排空。
       await repo.flush();
 
-      final StudentInfoCacheMeta? meta =
-          await repo.getCachedMeta(refreshFromStorage: true);
+      final StudentInfoCacheMeta? meta = await repo.readMetaFromStorage();
       expect(fetchCount, 2);
       expect(refreshed.deptName, 'Dept 2');
       expect(meta?.versionKey, 'v2');
@@ -150,11 +147,11 @@ void main() {
 
       await repo.clearCache();
 
-      expect(await repo.getCached(refreshFromStorage: true), isNull);
-      expect(await repo.getCachedMeta(refreshFromStorage: true), isNull);
+      expect(await repo.readDataFromStorage(), isNull);
+      expect(await repo.readMetaFromStorage(), isNull);
     });
 
-    test('warmUp loads data and meta from storage', () async {
+    test('ensureLoaded loads data and meta from storage', () async {
       await storage.save(buildStudentInfo(deptName: 'Stored Dept'));
       await storage.saveMeta(
         const StudentInfoCacheMeta(
@@ -163,7 +160,7 @@ void main() {
         ),
       );
 
-      await repo.warmUp();
+      await repo.ensureLoaded();
 
       final StudentInfoData? data = await repo.getCached();
       final StudentInfoCacheMeta? meta = await repo.getCachedMeta();
