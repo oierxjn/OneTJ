@@ -70,7 +70,7 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
 
   /// 确保内存缓存已从存储加载过。
   ///
-  /// 惰性、幂等、并发单飞：首次调用读一次存储，后续调用直接返回；并发调用
+  /// 首次调用读一次存储，后续调用直接返回；并发调用
   /// 共享同一次读盘。加载失败不会置位，下次调用可重试。
   Future<void> ensureLoaded() {
     if (_loaded) {
@@ -104,14 +104,14 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
     _loaded = true;
   }
 
-  /// 只读内存快照，不联网、不读盘、不触发加载。
+  /// 只读内存。
   ///
-  /// 尚未 [ensureLoaded] 或没有缓存时返回 null。
+  /// 没有内存缓存时返回 null。
   Future<TData?> getCached() async => _cachedData;
 
-  /// 只读内存元数据快照，不联网、不读盘、不触发加载。
+  /// 只读内存。
   ///
-  /// 尚未 [ensureLoaded] 或没有缓存时返回 null。
+  /// 没有内存缓存时返回 null。
   Future<TMeta?> getCachedMeta() async => _cachedMeta;
 
   bool shouldFetch({
@@ -207,6 +207,14 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
     try {
       await flushInFlight();
       await flush();
+      // 在飞的加载可能在清理完成后才恢复，把旧盘数据回填进内存。
+      // 先等它结束；它在清理开始时已会因 _throwIfClearing 失败，忽略错误。
+      final Future<void>? inFlightLoad = _inFlightLoad;
+      if (inFlightLoad != null) {
+        try {
+          await inFlightLoad;
+        } catch (_) {}
+      }
       _cachedData = null;
       _cachedMeta = null;
       _loaded = false;

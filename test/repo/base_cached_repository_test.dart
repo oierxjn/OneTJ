@@ -259,6 +259,32 @@ void main() {
       expect(storage.readCount, 1);
     });
 
+    test('clearCache 等待在飞加载，旧数据不回填', () async {
+      final _Storage storage = _Storage()
+        ..data = buildStudentInfo(deptName: 'Old')
+        ..readGate = Completer<void>();
+      final StudentInfoRepository repository =
+          StudentInfoRepository(storage: storage);
+
+      final Future<void> loading = repository.ensureLoaded();
+      await Future<void>.delayed(Duration.zero);
+      expect(storage.readCount, 1);
+
+      bool cleared = false;
+      final Future<void> clearing = repository.clearCache();
+      unawaited(clearing.whenComplete(() => cleared = true));
+
+      await Future<void>.delayed(Duration.zero);
+      expect(cleared, isFalse, reason: '清理应等待在飞的加载');
+
+      storage.readGate!.complete();
+      await loading.catchError((Object _) {});
+      await clearing;
+
+      expect(await repository.getCached(), isNull);
+      expect(storage.data, isNull);
+    });
+
     test('并发 ensureLoaded 共享同一次读盘', () async {
       final _Storage storage = _Storage()
         ..data = buildStudentInfo()
