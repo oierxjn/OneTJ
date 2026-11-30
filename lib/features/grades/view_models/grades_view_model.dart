@@ -1,11 +1,13 @@
-import 'package:onetj/app/presentation/base_view_model.dart';
+import 'package:onetj/app/presentation/session_aware_view_model.dart';
 import 'package:onetj/app/presentation/ui_event.dart';
 import 'package:onetj/features/grades/application/grades_data_service.dart';
 import 'package:onetj/features/grades/models/grades_view_data.dart';
 
-class GradesViewModel extends BaseViewModel<UiEvent> {
-  GradesViewModel({required GradesDataService dataService})
-      : _dataService = dataService;
+class GradesViewModel extends SessionAwareViewModel<UiEvent> {
+  GradesViewModel({
+    required GradesDataService dataService,
+    required super.sessionController,
+  }) : _dataService = dataService;
 
   final GradesDataService _dataService;
   GradesViewData? _viewData;
@@ -13,6 +15,12 @@ class GradesViewModel extends BaseViewModel<UiEvent> {
 
   GradesViewData? get viewData => _viewData;
   int get selectedTermIndex => _selectedTermIndex;
+
+  @override
+  void clearPersonalData() {
+    _viewData = null;
+    _selectedTermIndex = 0;
+  }
 
   GradesTerm? get selectedTerm {
     final GradesViewData? data = _viewData;
@@ -23,18 +31,18 @@ class GradesViewModel extends BaseViewModel<UiEvent> {
     return data.terms[index];
   }
 
+  @override
   Future<void> load() async {
+    if (isGuest) {
+      return;
+    }
     loading = true;
     notifyListeners();
     try {
-      await _dataService.warmUpCache();
-    } catch (error) {
-      emit(
-        ShowSnackBarEvent(message: 'Failed to warm cache: $error'),
-      );
-    }
-    try {
       final data = await _dataService.getUndergraduateScore();
+      if (isGuest) {
+        return;
+      }
       _viewData = GradesViewData.fromScoreData(data);
       _selectedTermIndex = 0;
     } catch (error) {
@@ -49,10 +57,16 @@ class GradesViewModel extends BaseViewModel<UiEvent> {
   }
 
   Future<void> refresh() async {
+    if (isGuest) {
+      return;
+    }
     loading = true;
     notifyListeners();
     try {
       final data = await _dataService.refreshUndergraduateScore();
+      if (isGuest) {
+        return;
+      }
       _viewData = GradesViewData.fromScoreData(data);
       _selectedTermIndex = 0;
     } catch (error) {

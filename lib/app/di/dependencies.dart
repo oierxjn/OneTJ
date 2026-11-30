@@ -32,6 +32,7 @@ import 'package:onetj/repo/physics_lab_draft_repository.dart';
 import 'package:onetj/services/app_update_api.dart';
 import 'package:onetj/services/app_update_service.dart';
 import 'package:onetj/services/auth_token_provider.dart';
+import 'package:onetj/services/cookie_clearer.dart';
 import 'package:onetj/services/external_launcher_service.dart';
 import 'package:onetj/services/hive_storage_service.dart';
 import 'package:onetj/services/term_key_resolver.dart';
@@ -122,6 +123,12 @@ void configureDependencies() {
       schoolCalendarRepository: appLocator<SchoolCalendarRepository>(),
       settingsRepository: appLocator<SettingsRepository>(),
       userCollectionService: appLocator<UserCollectionService>(),
+      sessionController: appLocator<SessionController>(),
+    ),
+  );
+  appLocator.registerLazySingleton<CookieClearer>(
+    () => WebViewCookieClearer(
+      environment: appLocator<WebViewEnvironmentService>().environment,
     ),
   );
   appLocator.registerLazySingleton<LogoutService>(
@@ -131,7 +138,9 @@ void configureDependencies() {
       schoolCalendarRepository: appLocator<SchoolCalendarRepository>(),
       courseScheduleRepository: appLocator<CourseScheduleRepository>(),
       cetScoreDataService: appLocator<CetScoreDataService>(),
-      webViewEnvironmentService: appLocator<WebViewEnvironmentService>(),
+      gradesDataService: appLocator<GradesDataService>(),
+      studentExamDataService: appLocator<StudentExamDataService>(),
+      cookieClearer: appLocator<CookieClearer>(),
       sessionController: appLocator<SessionController>(),
     ),
   );
@@ -171,6 +180,7 @@ void configureDependencies() {
       scheduleRepository: appLocator<CourseScheduleRepository>(),
       calendarRepository: appLocator<SchoolCalendarRepository>(),
       termKeyResolver: appLocator<TermKeyResolver>(),
+      sessionController: appLocator<SessionController>(),
     ),
   );
   appLocator.registerLazySingleton<CetScoreDataService>(

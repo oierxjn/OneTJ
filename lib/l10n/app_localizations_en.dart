@@ -16,6 +16,44 @@ class AppLocalizationsEn extends AppLocalizations {
       'Auth state mismatch, possible network attack';
 
   @override
+  String get sessionExpiredBanner => 'Session expired, showing cached data';
+
+  @override
+  String get sessionExpiredRelogin => 'Sign in again';
+
+  @override
+  String get continueAsGuest => 'Continue as guest';
+
+  @override
+  String get loginPromptTitle => 'Sign in required';
+
+  @override
+  String get loginPromptSubtitle => 'Sign in to use this feature';
+
+  @override
+  String get loginPromptAction => 'Sign in';
+
+  @override
+  String get dashboardGuestTitle => 'Welcome to OneTJ';
+
+  @override
+  String get dashboardGuestSubtitle =>
+      'Sign in to view timetable, grades and calendar';
+
+  @override
+  String get dashboardGuestLogin => 'Sign in';
+
+  @override
+  String get dashboardExpiredTitle => 'Session expired';
+
+  @override
+  String get dashboardExpiredSubtitle => 'Sign in again to restore your data';
+
+  @override
+  String get dashboardLoadFailed =>
+      'Some data failed to load. Please try again later';
+
+  @override
   String get tabDashboard => 'Dashboard';
 
   @override
@@ -574,6 +612,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get logOutConfirmLabel => 'Are you sure you want to log out?';
+
+  @override
+  String get logoutResidualCleanupWarning =>
+      'Logged out, but browser session data could not be cleared. You may need to verify your identity again next time you log in.';
+
+  @override
+  String get logoutCleanupFailed =>
+      'Log out failed: local data cleanup did not finish. Please try again.';
 
   @override
   String get confirmLabel => 'Confirm';

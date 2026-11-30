@@ -115,20 +115,4 @@ class CetScoreRepository extends BaseNetCachedRepository<CetScoreData,
   }) {
     return CetScoreCacheMeta(lastFetchedAtMillis: now.millisecondsSinceEpoch);
   }
-
-  Future<CetScoreData?> getCached({bool refreshFromStorage = false}) async {
-    if (!refreshFromStorage && cachedData != null) {
-      return cachedData;
-    }
-    return readDataFromStorage();
-  }
-
-  Future<CetScoreCacheMeta?> getCachedMeta({
-    bool refreshFromStorage = false,
-  }) async {
-    if (!refreshFromStorage && cachedMeta != null) {
-      return cachedMeta;
-    }
-    return readMetaFromStorage();
-  }
 }

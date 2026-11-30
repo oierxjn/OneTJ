@@ -2,8 +2,9 @@ import 'dart:async';
 
 import 'package:onetj/features/dashboard/application/dashboard_data_service.dart';
 import 'package:onetj/features/dashboard/models/dashboard_upcoming_entry_data.dart';
+import 'package:onetj/features/dashboard/models/event.dart';
 import 'package:onetj/features/dashboard/models/upcoming_entries_calculator.dart';
-import 'package:onetj/app/presentation/base_view_model.dart';
+import 'package:onetj/app/presentation/session_aware_view_model.dart';
 import 'package:onetj/models/dashboard_upcoming_mode.dart';
 import 'package:onetj/app/presentation/ui_event.dart';
 import 'package:onetj/models/settings_defaults.dart';
@@ -16,13 +17,15 @@ import 'package:onetj/repo/settings_repository.dart';
 import 'package:onetj/models/student_info_data.dart';
 import 'package:onetj/services/timetable_index_builder.dart';
 import 'package:onetj/services/app_update_service.dart';
+import 'package:onetj/services/auth_token_provider.dart';
 import 'package:onetj/app/logging/logger.dart';
 
-class DashboardViewModel extends BaseViewModel<UiEvent> {
+class DashboardViewModel extends SessionAwareViewModel<UiEvent> {
   DashboardViewModel({
     required DashboardDataService dataService,
     required SettingsRepository settingsRepository,
     required AppUpdateService appUpdateService,
+    required super.sessionController,
   })  : _dataService = dataService,
         _settingsRepository = settingsRepository,
         _appUpdateService = appUpdateService {
@@ -36,6 +39,24 @@ class DashboardViewModel extends BaseViewModel<UiEvent> {
   Timer? _upcomingRefreshTimer;
   DateTime? _lastCalendarSyncDate;
 
+  /// 本轮加载是否出现过瞬时失败，落定后合并提示一次。
+  bool _transientLoadFailed = false;
+
+  /// 清空内存中的个人数据（学籍/校历/课表），保留本地设置。
+  /// 登录恢复重载与游客态清内存的分发由基类监听承担。
+  @override
+  void clearPersonalData() {
+    _departmentName = null;
+    _calendar = null;
+    _timetableIndex = null;
+    _timetableEntries = const [];
+    _lastCalendarSyncDate = null;
+    _transientLoadFailed = false;
+    _studentLoading = false;
+    _calendarLoading = false;
+    _timetableLoading = false;
+  }
+
   String? _departmentName;
   SchoolCalendarData? _calendar;
   TimetableIndex? _timetableIndex;
@@ -48,6 +69,7 @@ class DashboardViewModel extends BaseViewModel<UiEvent> {
   bool _studentLoading = true;
   bool _calendarLoading = true;
   bool _timetableLoading = true;
+  bool _loading = false;
 
   String? get departmentName => _departmentName;
   SchoolCalendarData? get calendar => _calendar;
@@ -77,7 +99,14 @@ class DashboardViewModel extends BaseViewModel<UiEvent> {
     );
   }
 
+  @override
   Future<void> load() async {
+    // 并发防护：登录恢复与前台恢复可能同时触发，避免重复拉取/重复检查更新。
+    if (_loading) {
+      return;
+    }
+    _loading = true;
+    _transientLoadFailed = false;
     _studentLoading = true;
     _calendarLoading = true;
     _timetableLoading = true;
@@ -85,6 +114,7 @@ class DashboardViewModel extends BaseViewModel<UiEvent> {
     notifyListeners();
     unawaited(_checkUpdateInBackground());
     try {
+      // 取数通路（联网/只读缓存/空态）由数据服务按会话决定，本层不分支。
       await Future.wait([
         loadSettings(),
         loadStudentInfo(),
@@ -92,9 +122,20 @@ class DashboardViewModel extends BaseViewModel<UiEvent> {
         loadCourseSchedule(),
         _uploadUserCollectionWhenStudentInfoLoaded(),
       ]);
+      _notifyLoadFailureOnce();
     } finally {
+      _loading = false;
       _scheduleUpcomingRefresh();
     }
+  }
+
+  /// 瞬时失败一轮只提示一次：加载器只置标记，入口在全部落定后统一发事件。
+  void _notifyLoadFailureOnce() {
+    if (!_transientLoadFailed) {
+      return;
+    }
+    _transientLoadFailed = false;
+    emit(const DashboardLoadFailedEvent());
   }
 
   Future<void> _checkUpdateInBackground() async {
@@ -183,12 +224,27 @@ class DashboardViewModel extends BaseViewModel<UiEvent> {
 
   Future<void> loadStudentInfo() async {
     try {
-      final StudentInfoData data = await _dataService.getStudentInfo();
-      _departmentName = data.deptName;
-    } catch (error) {
-      emit(
-        ShowSnackBarEvent(message: 'Failed to load student info: $error'),
+      final StudentInfoData? data = await _dataService.getStudentInfo();
+      // 回写前复检：取数期间可能已进入游客态，游客内存须保持为空。
+      if (isGuest) {
+        return;
+      }
+      _departmentName = data?.deptName;
+    } catch (error, stackTrace) {
+      // 凭证失败是预期分支（会话转失效、出登录引导），只记日志。
+      final bool credentialFailure =
+          AuthTokenProvider.isCredentialFailure(error);
+      AppLogger.warning(
+        credentialFailure
+            ? 'Student info load failed: credential failure'
+            : 'Student info load failed',
+        loggerName: 'DashboardViewModel',
+        error: error,
+        stackTrace: stackTrace,
       );
+      if (!credentialFailure) {
+        _transientLoadFailed = true;
+      }
     } finally {
       _studentLoading = false;
       notifyListeners();
@@ -211,19 +267,30 @@ class DashboardViewModel extends BaseViewModel<UiEvent> {
   Future<void> loadSchoolCalendar() async {
     try {
       final DateTime now = DateTime.now();
-      final SchoolCalendarData data = await _dataService.getSchoolCalendar();
+      final SchoolCalendarData? data = await _dataService.getSchoolCalendar();
+      if (isGuest) {
+        return;
+      }
       _calendar = data;
-      _lastCalendarSyncDate = now;
+      // 只有拿到数据才算同步完成；空态不记同步日期，登录后会重新取。
+      if (data != null) {
+        _lastCalendarSyncDate = now;
+      }
     } catch (error, stackTrace) {
+      final bool credentialFailure =
+          AuthTokenProvider.isCredentialFailure(error);
       AppLogger.warning(
-        'School calendar load failed',
+        credentialFailure
+            ? 'School calendar load failed: credential failure'
+            : 'School calendar load failed',
         loggerName: 'DashboardViewModel',
         error: error,
         stackTrace: stackTrace,
       );
-      emit(
-        ShowSnackBarEvent(message: 'Failed to load school calendar: $error'),
-      );
+      // 瞬时失败幂等标记。
+      if (!credentialFailure) {
+        _transientLoadFailed = true;
+      }
     } finally {
       _calendarLoading = false;
       notifyListeners();
@@ -232,51 +299,64 @@ class DashboardViewModel extends BaseViewModel<UiEvent> {
 
   Future<void> loadCourseSchedule() async {
     try {
-      final CourseScheduleData data = await _dataService.getCourseSchedule();
-      final TimetableIndex index =
-          const TimetableIndexBuilder().buildIndex(data);
-      final List<TimetableEntry> entries =
-          List<TimetableEntry>.from(index.allEntries)
-            ..sort((a, b) {
-              final int dayA = a.dayOfWeek;
-              final int dayB = b.dayOfWeek;
-              if (dayA != dayB) {
-                return dayA.compareTo(dayB);
-              }
-              final int startA = a.timeStart;
-              final int startB = b.timeStart;
-              if (startA != startB) {
-                return startA.compareTo(startB);
-              }
-              final int endA = a.timeEnd;
-              final int endB = b.timeEnd;
-              return endA.compareTo(endB);
-            });
-      _timetableEntries = entries;
-      _timetableIndex = index;
-    } catch (error) {
+      final CourseScheduleData? data = await _dataService.getCourseSchedule();
+      if (isGuest) {
+        return;
+      }
+      if (data == null) {
+        _timetableIndex = null;
+        _timetableEntries = const [];
+      } else {
+        _applyCourseSchedule(data);
+      }
+    } catch (error, stackTrace) {
       _timetableIndex = null;
-      emit(
-        ShowSnackBarEvent(message: 'Failed to load timetable: $error'),
+      final bool credentialFailure =
+          AuthTokenProvider.isCredentialFailure(error);
+      AppLogger.warning(
+        credentialFailure
+            ? 'Timetable load failed: credential failure'
+            : 'Timetable load failed',
+        loggerName: 'DashboardViewModel',
+        error: error,
+        stackTrace: stackTrace,
       );
+      // 瞬时失败幂等标记。
+      if (!credentialFailure) {
+        _transientLoadFailed = true;
+      }
     } finally {
       _timetableLoading = false;
       notifyListeners();
     }
   }
 
-  Future<void> onAppResumed() async {
-    final DateTime now = DateTime.now();
-    final bool shouldSyncCalendar = _lastCalendarSyncDate == null ||
-        !_isSameDate(_lastCalendarSyncDate!, now);
-    if (shouldSyncCalendar) {
-      await loadSchoolCalendar();
-      _scheduleUpcomingRefresh();
-      return;
-    }
-    notifyListeners();
-    _scheduleUpcomingRefresh();
+  /// 构建课表索引并排序条目。
+  void _applyCourseSchedule(CourseScheduleData data) {
+    final TimetableIndex index = const TimetableIndexBuilder().buildIndex(data);
+    final List<TimetableEntry> entries =
+        List<TimetableEntry>.from(index.allEntries)
+          ..sort((a, b) {
+            final int dayA = a.dayOfWeek;
+            final int dayB = b.dayOfWeek;
+            if (dayA != dayB) {
+              return dayA.compareTo(dayB);
+            }
+            final int startA = a.timeStart;
+            final int startB = b.timeStart;
+            if (startA != startB) {
+              return startA.compareTo(startB);
+            }
+            final int endA = a.timeEnd;
+            final int endB = b.timeEnd;
+            return endA.compareTo(endB);
+          });
+    _timetableEntries = entries;
+    _timetableIndex = index;
   }
+
+  /// 前台恢复入口：回到前台时补一次跨天同步。
+  Future<void> onAppResumed() => _syncCalendarIfNeeded();
 
   /// 计划下次即将到来的课程时间刷新
   void _scheduleUpcomingRefresh() {
@@ -291,12 +371,14 @@ class DashboardViewModel extends BaseViewModel<UiEvent> {
       delay = Duration.zero;
     }
     _upcomingRefreshTimer = Timer(delay, () {
-      unawaited(_onUpcomingRefreshTick());
+      unawaited(_syncCalendarIfNeeded());
     });
   }
 
-  /// 刷新即将到来的课程时间
-  Future<void> _onUpcomingRefreshTick() async {
+  /// 只判「何时该同步」；能否联网由数据服务按会话决定。
+  /// [load] 在跑时让位，否则重复请求与重复提示。
+  /// 失效/游客态由登录引导卡片说明，不重复提示。
+  Future<void> _syncCalendarIfNeeded() async {
     if (isDisposed) {
       return;
     }
@@ -304,7 +386,15 @@ class DashboardViewModel extends BaseViewModel<UiEvent> {
     final bool shouldSyncCalendar = _lastCalendarSyncDate == null ||
         !_isSameDate(_lastCalendarSyncDate!, now);
     if (shouldSyncCalendar) {
+      if (_loading) {
+        _scheduleUpcomingRefresh();
+        return;
+      }
+      _transientLoadFailed = false;
       await loadSchoolCalendar();
+      if (isAuthenticated) {
+        _notifyLoadFailureOnce();
+      }
       _scheduleUpcomingRefresh();
       return;
     }

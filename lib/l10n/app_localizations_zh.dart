@@ -15,6 +15,42 @@ class AppLocalizationsZh extends AppLocalizations {
   String get authStateMismatch => '认证状态不匹配，可能遭受到网络攻击';
 
   @override
+  String get sessionExpiredBanner => '登录已失效，当前展示缓存数据';
+
+  @override
+  String get sessionExpiredRelogin => '重新登录';
+
+  @override
+  String get continueAsGuest => '以游客身份继续';
+
+  @override
+  String get loginPromptTitle => '需要登录';
+
+  @override
+  String get loginPromptSubtitle => '登录后即可使用该功能';
+
+  @override
+  String get loginPromptAction => '登录';
+
+  @override
+  String get dashboardGuestTitle => '欢迎使用一统同济';
+
+  @override
+  String get dashboardGuestSubtitle => '登录后可查看课表、成绩与校历';
+
+  @override
+  String get dashboardGuestLogin => '登录';
+
+  @override
+  String get dashboardExpiredTitle => '登录已失效';
+
+  @override
+  String get dashboardExpiredSubtitle => '重新登录后即可恢复数据展示';
+
+  @override
+  String get dashboardLoadFailed => '部分数据加载失败，请稍后重试';
+
+  @override
   String get tabDashboard => '仪表板';
 
   @override
@@ -555,6 +591,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get logOutConfirmLabel => '确定退出登录吗？';
+
+  @override
+  String get logoutResidualCleanupWarning =>
+      '已退出登录，但浏览器会话数据未能清除，下次登录时可能需要重新验证身份';
+
+  @override
+  String get logoutCleanupFailed => '退出失败：本地数据清理未完成，请重试';
 
   @override
   String get confirmLabel => '确认';

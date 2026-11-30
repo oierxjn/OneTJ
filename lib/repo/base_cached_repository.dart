@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:onetj/app/exception/app_exception.dart';
+import 'package:onetj/app/logging/logger.dart';
 import 'package:onetj/models/base_data.dart';
 
 /// 基础元数据类，所有缓存元数据都必须实现该类
@@ -23,6 +23,12 @@ abstract class CacheStorage<TData extends BaseData, TMeta extends BaseMeta> {
   Future<void> clear();
 }
 
+/// 网络缓存仓库基类。
+///
+/// [ensureLoaded] / [getOrFetch] 首次从存储加载，之后内存是权威副本；
+/// [cachedData] / [cachedMeta] 是同步内存快照，不加载、不读盘，
+/// 直接读前需先 [ensureLoaded]。
+/// [refresh] 成功即视为已加载；[clearCache] 清空后允许重新加载。
 abstract class BaseNetCachedRepository<TData extends BaseData,
     TMeta extends BaseMeta, TStorage extends CacheStorage<TData, TMeta>> {
   BaseNetCachedRepository(this._storage);
@@ -31,15 +37,24 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
 
   TData? _cachedData;
   TMeta? _cachedMeta;
+
+  /// 是否已从存储加载过。
+  bool _loaded = false;
+
+  /// 在飞的加载，供并发调用共享；与 [_inFlightFetch] 一样单飞去重。
+  Future<void>? _inFlightLoad;
+
+  /// 持久化写入链，链头保持无错，使后续入队不被上一次失败短路。
+  ///
+  /// 存储操作必须串行：data 与 meta 是同一次缓存的两个部分，并发写会让两者
+  /// 交错落盘，出现「缓存是新值、元数据是旧值」这类不一致。
+  Future<void> _persistChain = Future<void>.value();
+
+  /// 最近一次排入队列的写入，供 [flush] 等待；链本身见 [_persistChain]。
   Future<void>? _pendingPersist;
   Future<TData>? _inFlightFetch;
   Object? _inFlightRequestKey;
   Completer<void>? _clearCompleter;
-  @protected
-  TData? get cachedData => _cachedData;
-  @protected
-  TMeta? get cachedMeta => _cachedMeta;
-
   Future<TData?> readDataFromStorage() async => await _storage.read();
   Future<TMeta?> readMetaFromStorage() async => await _storage.readMeta();
   Future<void> persistData(TData data) async => await _storage.save(data);
@@ -52,16 +67,47 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
     String? requestKey,
   });
 
-  Future<void> warmUp() async {
+  /// 确保内存缓存已从存储加载过。
+  ///
+  /// 首次调用读一次存储，后续调用直接返回；并发调用共享同一次读盘。
+  /// 读盘失败不会标记为已加载，下次调用可重试。
+  Future<void> ensureLoaded() {
+    if (_loaded) {
+      return Future<void>.value();
+    }
+    final Future<void>? inFlight = _inFlightLoad;
+    if (inFlight != null) {
+      return inFlight;
+    }
+    late final Future<void> next;
+    next = _loadFromStorage().whenComplete(() {
+      if (identical(_inFlightLoad, next)) {
+        _inFlightLoad = null;
+      }
+    });
+    _inFlightLoad = next;
+    return next;
+  }
+
+  Future<void> _loadFromStorage() async {
     _throwIfClearing();
     final TData? data = await readDataFromStorage();
     final TMeta? meta = await readMetaFromStorage();
     _throwIfClearing();
-    if (data == null && meta == null) {
-      return;
+    // 读盘期间可能已有 fetch 写入更新的值；内存是权威副本，不能用旧盘覆盖。
+    if (_cachedData == null &&
+        _cachedMeta == null &&
+        (data != null || meta != null)) {
+      _saveCache(data: data, meta: meta, persist: false);
     }
-    _saveCache(data: data, meta: meta, persist: false);
+    _loaded = true;
   }
+
+  /// 只读内存快照，不加载、不读盘；未 [ensureLoaded] 或没有缓存时返回 null。
+  TData? get cachedData => _cachedData;
+
+  /// 只读内存元数据快照，不加载、不读盘；未 [ensureLoaded] 或没有缓存时返回 null。
+  TMeta? get cachedMeta => _cachedMeta;
 
   bool shouldFetch({
     required DateTime now,
@@ -89,6 +135,7 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
     Duration ttl = const Duration(days: 7),
     String? requestKey,
   }) async {
+    await ensureLoaded();
     _throwIfClearing();
     final TData? cached = _cachedData;
     final TMeta? meta = _cachedMeta;
@@ -121,8 +168,15 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
     );
   }
 
+  /// 等待在飞的持久化落定。
+  ///
+  /// 不关心写入结果：落盘失败意味着下次启动重新拉取，不影响本次流程。
   Future<void> flush() {
-    return _pendingPersist ?? Future.value();
+    final Future<void>? pending = _pendingPersist;
+    if (pending == null) {
+      return Future<void>.value();
+    }
+    return pending.catchError((_) {});
   }
 
   Future<void> flushInFlight() async {
@@ -142,12 +196,24 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
     }
     final Completer<void> clearCompleter = Completer<void>();
     _clearCompleter = clearCompleter;
+    // 失败经 rethrow 抛给直接调用方；无人加入时 completer 的错误
+    // 无人监听，预挂空监听避免未处理异步错误。
+    clearCompleter.future.catchError((Object _) {});
     try {
       await flushInFlight();
       await flush();
-      _pendingPersist = null;
+      // 在飞的加载可能在清理完成后恢复并回填旧数据；先等它结束。
+      // 它在清理期间可能以 _throwIfClearing 失败，这里忽略异常。
+      final Future<void>? inFlightLoad = _inFlightLoad;
+      if (inFlightLoad != null) {
+        try {
+          await inFlightLoad;
+        } catch (_) {}
+      }
       _cachedData = null;
       _cachedMeta = null;
+      _loaded = false;
+      _inFlightLoad = null;
       _inFlightFetch = null;
       _inFlightRequestKey = null;
       await clearStorage();
@@ -225,9 +291,17 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
     final TData fetched = await fetcher();
     final TMeta meta = buildMeta(now, fetched, requestKey: requestKey);
     _saveCache(data: fetched, meta: meta, persist: true);
+    _loaded = true;
     return fetched;
   }
 
+  /// 更新内存缓存，并按需把它排入持久化队列。
+  ///
+  /// 刻意不 await 写入：内存已经是权威副本，落盘失败只意味着下次启动重新拉取，
+  /// 不影响调用方拿到的结果。写入失败因此在本方法内就地记录后结束，不外抛、
+  /// 也不向上传播给 await [_queuePersist] 的人。
+  ///
+  /// 需要感知写入结果的调用方应自行 await [_queuePersist]，而不是依赖这里。
   void _saveCache({
     TData? data,
     TMeta? meta,
@@ -244,7 +318,19 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
     }
     final TData dataToPersist = _cachedData as TData;
     final TMeta metaToPersist = _cachedMeta as TMeta;
-    _queuePersist(dataToPersist, metaToPersist);
+    // 队列无人在 await，这里是错误唯一的落脚点，因此就地记录。
+    unawaited(
+      _queuePersist(dataToPersist, metaToPersist).catchError(
+        (Object error, StackTrace stackTrace) {
+          AppLogger.warning(
+            'Cache persist failed, memory cache only',
+            loggerName: runtimeType.toString(),
+            error: error,
+            stackTrace: stackTrace,
+          );
+        },
+      ),
+    );
   }
 
   /// 轻量式检查是否正在清除缓存
@@ -256,15 +342,26 @@ abstract class BaseNetCachedRepository<TData extends BaseData,
     }
   }
 
+  /// 把一次 data/meta 写入排到持久化链末尾，返回它自身的完成期。
+  ///
+  /// 返回值带着写入的真实结果，失败照常抛出。当前 [_saveCache] 不 await 它：
+  /// 内存已先更新，落盘只是尽力而为，失败不打断主流程。将来某类缓存的磁盘
+  /// 镜像变得关键时，由新的写入方 await 这个方法接住错误，而不是改这里。
+  ///
+  /// 注意 [persistData] / [persistMeta] 必须在 `then` 内部调用：若在外部先把
+  /// `Future.wait` 构造出来再链接，两个存储操作当下就已启动，串行形同虚设。
   Future<void> _queuePersist(
     TData data,
     TMeta meta,
   ) {
-    final Future<void> task = Future.wait([
-      persistData(data),
-      persistMeta(meta),
-    ]).then((_) => null);
-    _pendingPersist = (_pendingPersist ?? Future.value()).then((_) => task);
-    return _pendingPersist!;
+    final Future<void> result = _persistChain.then(
+      (_) => Future.wait(<Future<void>>[
+        persistData(data),
+        persistMeta(meta),
+      ]),
+    );
+    _persistChain = result.catchError((_) {});
+    _pendingPersist = result;
+    return result;
   }
 }

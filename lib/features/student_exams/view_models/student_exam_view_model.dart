@@ -1,4 +1,4 @@
-import 'package:onetj/app/presentation/base_view_model.dart';
+import 'package:onetj/app/presentation/session_aware_view_model.dart';
 import 'package:onetj/app/presentation/ui_event.dart';
 import 'package:onetj/features/student_exams/application/student_exam_data_service.dart';
 import 'package:onetj/features/student_exams/models/student_exam_view_data.dart';
@@ -10,9 +10,11 @@ class StudentExamFetchFailedEvent extends UiEvent {
   final bool showingCachedData;
 }
 
-class StudentExamViewModel extends BaseViewModel<UiEvent> {
-  StudentExamViewModel({required StudentExamDataSource dataSource})
-      : _dataSource = dataSource;
+class StudentExamViewModel extends SessionAwareViewModel<UiEvent> {
+  StudentExamViewModel({
+    required StudentExamDataSource dataSource,
+    required super.sessionController,
+  }) : _dataSource = dataSource;
 
   final StudentExamDataSource _dataSource;
   List<StudentExamViewRecord> _records = const <StudentExamViewRecord>[];
@@ -21,15 +23,28 @@ class StudentExamViewModel extends BaseViewModel<UiEvent> {
   List<StudentExamViewRecord> get records => _records;
   String get termName => _termName;
 
+  @override
+  void clearPersonalData() {
+    _records = const <StudentExamViewRecord>[];
+    _termName = '';
+  }
+
+  @override
   Future<void> load() => _load(_dataSource.load);
 
   Future<void> refresh() => _load(_dataSource.refresh);
 
   Future<void> _load(Future<StudentExamLoadResult> Function() loader) async {
+    if (isGuest) {
+      return;
+    }
     loading = true;
     notifyListeners();
     try {
       final StudentExamLoadResult result = await loader();
+      if (isGuest) {
+        return;
+      }
       _updateRecords(result.data);
       if (result.latestFetchFailed) {
         emit(const StudentExamFetchFailedEvent(showingCachedData: true));

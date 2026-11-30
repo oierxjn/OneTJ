@@ -90,20 +90,23 @@ class LauncherBootService {
 
   /// 通过判断 token 状态确定初始会话状态
   ///
-  /// 如果 token 有效则返回 [AuthStatus.authenticated]，否则返回
-  /// [AuthStatus.unauthenticated]。
+  /// 令牌有效返回 [AuthStatus.authenticated]；本机无令牌返回
+  /// [AuthStatus.guest]（从未登录或已登出）；持有令牌但**确定性凭证失败**
+  /// 返回 [AuthStatus.expired]（缓存仍可读，重新登录即可恢复）。
+  ///
+  /// 网络/瞬时错误不判失效：离线冷启动时 refresh token 往往仍有效，只是
+  /// 此刻无法联网刷新。乐观判 authenticated 走缓存，与运行期「瞬时错误不
+  /// 登出」一致；联网后首个真实请求会由 [AuthTokenProvider] 正确分类。
   Future<AuthStatus> _resolveInitialStatus() async {
-    final TokenData? token = await _tokenRepository.getToken(
-      refreshFromStorage: true,
-    );
+    final TokenData? token = await _tokenRepository.getToken();
 
     if (token == null) {
       AppLogger.info(
-        'Resolved session as unauthenticated',
+        'Resolved session as guest',
         loggerName: 'LauncherBootService',
-        context: const <String, Object?>{'status': 'unauthenticated'},
+        context: const <String, Object?>{'status': 'guest'},
       );
-      return AuthStatus.unauthenticated;
+      return AuthStatus.guest;
     }
 
     try {
@@ -115,14 +118,21 @@ class LauncherBootService {
       );
       return AuthStatus.authenticated;
     } catch (error, stackTrace) {
+      final bool credentialFailure = _isCredentialFailure(error);
       AppLogger.warning(
-        'Failed to resolve a valid token during launch',
+        credentialFailure
+            ? 'Credential failure during launch, resolved as expired'
+            : 'Transient token resolution failure during launch, '
+                'optimistically resolved as authenticated',
         loggerName: 'LauncherBootService',
         error: error,
         stackTrace: stackTrace,
       );
+      return credentialFailure ? AuthStatus.expired : AuthStatus.authenticated;
     }
-
-    return AuthStatus.unauthenticated;
   }
+
+  /// 只据此选择初始会话状态。
+  bool _isCredentialFailure(Object error) =>
+      AuthTokenProvider.isCredentialFailure(error);
 }

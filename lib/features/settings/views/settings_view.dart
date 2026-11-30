@@ -7,7 +7,9 @@ import 'package:go_router/go_router.dart';
 
 import 'package:onetj/app/constant/route_paths.dart';
 import 'package:onetj/app/exception/app_exception.dart';
+import 'package:onetj/app/logging/logger.dart';
 import 'package:onetj/features/home/views/widgets/home_slim_header.dart';
+import 'package:onetj/features/settings/application/logout_service.dart';
 import 'package:onetj/features/settings/models/event.dart';
 import 'package:onetj/features/settings/models/launch_wallpaper_editor_result.dart';
 import 'package:onetj/features/settings/view_models/settings_view_model.dart';
@@ -79,6 +81,13 @@ class _SettingsViewState extends State<SettingsView> {
         final AppLocalizations l10n = AppLocalizations.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(l10n.settingsResetDone)),
+        );
+        return;
+      }
+      if (event is LogoutCompletedWithWarningEvent) {
+        final AppLocalizations l10n = AppLocalizations.of(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.logoutResidualCleanupWarning)),
         );
         return;
       }
@@ -162,6 +171,8 @@ class _SettingsViewState extends State<SettingsView> {
     ShowSnackBarEvent event,
   ) {
     switch (event.code) {
+      case LogoutCleanupException.errorCode:
+        return l10n.logoutCleanupFailed;
       case SettingsValidationException.maxWeekInvalidFormat:
         return l10n.settingsMaxWeekInvalidFormat;
       case SettingsValidationException.maxWeekOutOfRange:
@@ -234,7 +245,17 @@ class _SettingsViewState extends State<SettingsView> {
     if (confirmed != true) {
       return;
     }
-    await _viewModel.logout();
+    final bool success = await _viewModel.logout();
+    if (!success || !context.mounted) {
+      return;
+    }
+    // 登出后进入游客态：回到首页，是否重新登录由用户决定。
+    AppLogger.logNavigation(
+      from: RoutePaths.homeSettings,
+      to: RoutePaths.home,
+      context: const <String, Object?>{'reason': 'logout'},
+    );
+    context.go(RoutePaths.home);
   }
 
   Future<void> _confirmResetSettings(BuildContext context) async {

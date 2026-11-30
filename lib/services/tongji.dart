@@ -22,14 +22,38 @@ import 'package:onetj/models/undergraduate_score_data.dart';
 import 'package:onetj/services/auth_token_provider.dart';
 import 'package:onetj/services/logged_http.dart';
 
+/// 发起一次鉴权 GET 的可注入入口，默认走带日志的 [loggedHttpGet]。
+typedef ApiHttpGet = Future<http.Response> Function(
+  Uri uri, {
+  Map<String, String>? headers,
+  String loggerName,
+});
+
+/// 发起一次鉴权 POST 的可注入入口，默认走带日志的 [loggedHttpPost]。
+typedef ApiHttpPost = Future<http.Response> Function(
+  Uri uri, {
+  Map<String, String>? headers,
+  Object? body,
+  Encoding? encoding,
+  String loggerName,
+});
+
 class TongjiApi {
   TongjiApi({
     required AuthTokenProvider auth,
     SessionController? sessionController,
+    ApiHttpGet? httpGet,
+    ApiHttpPost? httpPost,
   })  : _auth = auth,
-        _sessionController = sessionController;
+        _sessionController = sessionController,
+        _httpGet = httpGet ?? loggedHttpGet,
+        _httpPost = httpPost ?? loggedHttpPost;
 
   final AuthTokenProvider _auth;
+
+  /// HTTP 入口，注入用于测试状态码与会话上报行为。
+  final ApiHttpGet _httpGet;
+  final ApiHttpPost _httpPost;
 
   /// 服务端主动吊销令牌（HTTP 401）时用于把会话状态同步给路由守卫。
   ///
@@ -38,13 +62,26 @@ class TongjiApi {
 
   final String _baseUrl = tongjiApiBaseUrl;
 
-  /// 收到 401 时把会话标记为未登录；其余状态码不动状态。
+  /// 当前令牌收到 401 时把会话标记为未登录；其余状态码不动状态。
   ///
-  /// 注意：令牌过期走的是 [AuthTokenProvider.getValidAccessToken]，在发请求前
-  /// 就已上报；这里的 401 覆盖服务端在令牌「看起来仍有效」时主动拒绝的情况。
-  void _reportAuthStatusCode(int statusCode) {
-    if (statusCode == 401) {
+  /// 旧请求的 401 只返回给原调用方，不影响重新登录后的会话。
+  void _reportAuthStatusCode(int statusCode, String accessToken) {
+    if (statusCode == 401 && _auth.isCurrentAccessToken(accessToken)) {
       _sessionController?.markUnauthenticated(reason: 'http_401');
+    }
+  }
+
+  /// 鉴权请求的会话边界：非已登录态一律拒绝，请求不发出。
+  ///
+  /// 全应用所有鉴权请求都经过这里，失效态/游客态不再撞网，各数据页
+  /// 无需各自护栏。未注入会话的只读场景不做检查，保持原行为。
+  void _ensureAuthenticated() {
+    final SessionController? session = _sessionController;
+    if (session != null && session.status != AuthStatus.authenticated) {
+      throw AppException(
+        'AUTH_REQUIRED',
+        'Session not authenticated (${session.status.name})',
+      );
     }
   }
 
@@ -52,13 +89,20 @@ class TongjiApi {
     Uri uri, {
     Map<String, String>? headers,
   }) async {
+    _ensureAuthenticated();
     final String accessToken = await _auth.getValidAccessToken();
     final Map<String, String> requestHeaders = <String, String>{
       'Authorization': 'Bearer $accessToken',
       if (headers != null) ...headers,
     };
     try {
-      return await loggedHttpGet(uri, headers: requestHeaders);
+      final http.Response response = await _httpGet(
+        uri,
+        headers: requestHeaders,
+        loggerName: 'TongjiApi',
+      );
+      _reportAuthStatusCode(response.statusCode, accessToken);
+      return response;
     } catch (error, stackTrace) {
       AppLogger.error(
         'Authorized GET failed',
@@ -75,14 +119,13 @@ class TongjiApi {
     }
   }
 
-  Future<T> _authorizedGetData<T>(
-    Uri uri, {
-    required T Function(Object? data) parseData,
-    Map<String, String>? headers,
-  }) async {
-    final http.Response response = await _authorizedGet(uri, headers: headers);
+  /// 校验状态码并解析 [ApiResponse] 包裹的 data 字段。
+  T _unwrapData<T>(
+    http.Response response,
+    Uri uri,
+    T Function(Object? data) parseData,
+  ) {
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      _reportAuthStatusCode(response.statusCode);
       throw NetworkException.http(
         statusCode: response.statusCode,
         uri: uri,
@@ -104,24 +147,37 @@ class TongjiApi {
     return payload.data;
   }
 
+  Future<T> _authorizedGetData<T>(
+    Uri uri, {
+    required T Function(Object? data) parseData,
+    Map<String, String>? headers,
+  }) async {
+    final http.Response response = await _authorizedGet(uri, headers: headers);
+    return _unwrapData<T>(response, uri, parseData);
+  }
+
   Future<http.Response> _authorizedPost(
     Uri uri, {
     Map<String, String>? headers,
     Object? body,
     Encoding? encoding,
   }) async {
+    _ensureAuthenticated();
     final String accessToken = await _auth.getValidAccessToken();
     final Map<String, String> requestHeaders = <String, String>{
       'Authorization': 'Bearer $accessToken',
       if (headers != null) ...headers,
     };
     try {
-      return await loggedHttpPost(
+      final http.Response response = await _httpPost(
         uri,
         headers: requestHeaders,
         body: body,
         encoding: encoding,
+        loggerName: 'TongjiApi',
       );
+      _reportAuthStatusCode(response.statusCode, accessToken);
+      return response;
     } catch (error, stackTrace) {
       AppLogger.error(
         'Authorized POST failed',
@@ -152,23 +208,7 @@ class TongjiApi {
       body: body,
       encoding: encoding,
     );
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw NetworkException.http(
-        statusCode: response.statusCode,
-        uri: uri,
-        responseBody: response.body,
-      );
-    }
-    final Map<String, dynamic> jsonBody;
-    final ApiResponse<T> payload;
-    try {
-      jsonBody = json.decode(response.body) as Map<String, dynamic>;
-      payload = ApiResponse.fromJson(jsonBody, parseData);
-    } catch (error) {
-      throw JSONResolveException(
-          message: 'Failed to parse response JSON', cause: error);
-    }
-    return payload.data;
+    return _unwrapData<T>(response, uri, parseData);
   }
 
   Future<StudentInfoData> fetchStudentInfo() async {
