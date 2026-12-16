@@ -17,5 +17,6 @@ $childCommand = {
     exit $LASTEXITCODE
 }
 
-& powershell -NoProfile -Command $childCommand -args $repoRoot, $FlutterTestArgs
+# 用子进程隔离代理环境变量；统一用 pwsh（PowerShell 7），不再依赖 Windows PowerShell 5.1。
+& pwsh -NoProfile -Command $childCommand -args $repoRoot, $FlutterTestArgs
 exit $LASTEXITCODE
